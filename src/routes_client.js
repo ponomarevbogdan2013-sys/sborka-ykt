@@ -43,7 +43,7 @@ export default function registerClientRoutes(app) {
     if (ids.length) {
       const offs = (await q(
         `SELECT f.id, f.order_id, f.price_rub, f.note, f.master_id,
-                m.name AS m_name, m.rating_avg, m.orders_done, m.verified
+                m.name AS m_name, m.rating_avg, m.verified
            FROM offers f JOIN masters m ON m.id = f.master_id
           WHERE f.order_id = ANY($1) AND f.status = 'active'
           ORDER BY f.price_rub ASC`,
@@ -55,7 +55,7 @@ export default function registerClientRoutes(app) {
           master: {
             id: Number(o.master_id),
             name: o.m_name, rating_avg: Number(o.rating_avg),
-            orders_done: o.orders_done, verified: o.verified,
+            verified: o.verified,
           },
         });
       }
@@ -113,6 +113,7 @@ export default function registerClientRoutes(app) {
   // Клиент видит только тех мастеров, кто откликался на ЕГО заявки (или назначен на них).
   // Телефон, документы, самозанятость наружу не отдаём — только то, что в макете «Анкета мастера».
   app.get("/api/z/:token/master/:mid", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const c = await clientByToken(req.params.token);
     if (!c) return reply.code(404).send({ ok: false, error: "not found" });
     const mid = toInt(req.params.mid);
@@ -127,7 +128,7 @@ export default function registerClientRoutes(app) {
 
     const m = (await q(
       `SELECT id, name, about, experience_years, has_tools, has_car, verified, photo_url,
-              rating_avg, orders_done
+              rating_avg
          FROM masters WHERE id = $1 AND status = 'active'`,
       [mid],
     )).rows[0];
@@ -158,7 +159,7 @@ export default function registerClientRoutes(app) {
       master: {
         id: Number(m.id), name: m.name, about: m.about, experience_years: m.experience_years,
         has_tools: m.has_tools, has_car: m.has_car, verified: m.verified, photo_url: m.photo_url,
-        rating_avg: Number(m.rating_avg), orders_done: m.orders_done,
+        rating_avg: Number(m.rating_avg),
         categories: cats, portfolio, reviews,
       },
     };

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Дом Мастеров — кабинет мастера</title>
-<link rel="stylesheet" href="css/app.css?v=20261201c">
+<link rel="stylesheet" href="css/app.css?v=20261201g">
 <link rel="manifest" href="/manifest-m.json">
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -77,10 +77,10 @@
           <h2 class="sc" id="offerTitle">Отклик на заявку</h2>
           <div class="card ordcard" id="offerOrder" style="margin:10px 0 16px"></div>
           <div class="field"><label>Ваша цена, ₽</label><input class="inp" id="o_price" inputmode="numeric" placeholder="15 000"></div>
-          <div class="field"><label>Когда можете приехать</label>
-            <div style="display:flex;gap:10px">
-              <input class="inp" id="o_date" type="date" style="flex:1">
-              <input class="inp" id="o_time" type="time" style="flex:1">
+          <div class="field"><label id="offerWhenLabel">Когда можете приехать</label>
+            <div class="date-time-fields" role="group" aria-labelledby="offerWhenLabel">
+              <input class="inp" id="o_date" type="date" aria-label="Дата выезда">
+              <input class="inp" id="o_time" type="time" aria-label="Время выезда">
             </div>
           </div>
           <div class="field"><label>Комментарий (необязательно)</label><input class="inp" id="o_note" placeholder="свой инструмент · за 2 часа · + вывоз старой"></div>
@@ -122,7 +122,7 @@
 
           <div class="field"><label>Имя и фамилия</label><input class="inp" id="p_name" placeholder="Айсен Сергеев"></div>
           <div class="field"><label>О себе (коротко)</label><input class="inp" id="p_about" placeholder="Собираю мебель 6 лет, кухни и шкафы-купе"></div>
-          <div class="field"><label>Опыт, лет</label><input class="inp" id="p_exp" inputmode="numeric" placeholder="6"></div>
+          <div class="field"><label>Опыт, лет</label><input class="inp" id="p_exp" inputmode="numeric"></div>
 
           <div class="field"><label>Что делаете</label><div class="chips catchips" id="p_cats"></div></div>
 
@@ -173,7 +173,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/m.js?v=20261201d"></script>
+<script src="js/m.js?v=20261201e"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>

@@ -195,7 +195,7 @@ function onMe(me){
   state.me=me;
   $('#p_name').value=me.name||'';
   $('#p_about').value=me.about||'';
-  $('#p_exp').value=me.experience_years||'';
+  $('#p_exp').value=me.experience_years??'';
   state.cats=new Set(me.categories||[]);
   state.flags.has_tools=!!me.has_tools;state.flags.has_car=!!me.has_car;
   state.self=me.self_employed||'none';
@@ -262,7 +262,7 @@ $('#profSave').onclick=async()=>{
   try{
     await jput('/master/profile',{
       name:$('#p_name').value.trim(),about:$('#p_about').value.trim(),
-      experience_years:numOnly($('#p_exp').value),
+      experience_years:$('#p_exp').value.trim(),
       categories:[...state.cats],
       has_tools:state.flags.has_tools,has_car:state.flags.has_car,self_employed:state.self
     });

@@ -111,6 +111,7 @@
   // ---- Анкета мастера (публичная часть; макет — reference/mockup.html, masterprofile) ----
   const yearsWord=n=>{const t=n%100,u=n%10;return n+' '+((t>10&&t<15)?'лет':u===1?'год':(u>1&&u<5)?'года':'лет');};
   function profileHtml(m,offerId){
+    const experience=Number(m.experience_years);
     const ini=String(m.name||'М').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'М';
     const av=m.photo_url
       ?`<div class="pav" style="background-image:url('${esc(m.photo_url)}');background-size:cover;background-position:center"></div>`
@@ -125,8 +126,7 @@
       <div class="pad">
         <div class="statgrid">
           <div class="stat"><div class="n">${Number(m.rating_avg||5).toFixed(1)}</div><div class="l">рейтинг</div></div>
-          <div class="stat"><div class="n">${m.orders_done||0}</div><div class="l">заказов</div></div>
-          <div class="stat"><div class="n">${m.experience_years!=null?yearsWord(m.experience_years):'—'}</div><div class="l">опыт</div></div>
+          <div class="stat"><div class="n">${experience>0?yearsWord(experience):'—'}</div><div class="l">опыт</div></div>
         </div>
         ${skills.length?`<div class="eyebrow" style="margin-top:6px">Что умеет</div><div class="skills">${skills.map(s=>`<span class="skill">${esc(s)}</span>`).join('')}</div>`:''}
         <div class="eyebrow">Портфолио</div>
@@ -139,7 +139,7 @@
   async function openProfile(mid,offerId){
     const body=$('#mProfBody');
     try{
-      const r=await zapi('/master/'+mid);
+      const r=await zapi('/master/'+mid,{cache:'no-store'});
       body.innerHTML=profileHtml(r.master,offerId);
       const b=body.querySelector('[data-choose-prof]');
       if(b)b.onclick=()=>choose(b.dataset.chooseProf);
