@@ -719,6 +719,10 @@ export default function registerMasterRoutes(app) {
        ), tally AS (
          UPDATE masters SET orders_done = orders_done + 1
           WHERE id = $2 AND $3 = 'done' AND EXISTS (SELECT 1 FROM changed)
+            AND NOT EXISTS (
+              SELECT 1 FROM deal_events WHERE order_id = $1 AND actor_type = 'master'
+                AND actor_id = $2 AND to_status = 'done'
+            )
        )
        SELECT id FROM changed`,
       [oid, masterId, want, scheduledAt, price, o.status, note],

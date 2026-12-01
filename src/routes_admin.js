@@ -10,6 +10,19 @@ import { toInt } from "./util.js";
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), "admin_page.html");
 
+const COMMISSION_WAITING = `o.status = 'done' AND o.commission_due_at IS NOT NULL
+  AND COALESCE(o.commission_rub, 0) > 0 AND o.commission_paid_at IS NULL`;
+const BOARD_STAGE = `CASE
+  WHEN o.status = 'open' THEN 'new'
+  WHEN o.status IN ('assigned','agreed','en_route','working') THEN 'work'
+  WHEN ${COMMISSION_WAITING} THEN 'commission'
+  ELSE 'archive' END`;
+const CAN_RESTORE_WORK = `EXISTS (
+  SELECT 1 FROM masters m WHERE m.id = o.assigned_master_id AND m.status = 'active'
+)`;
+const CAN_RESTORE_COMMISSION = `o.assigned_master_id IS NOT NULL
+  AND COALESCE(o.agreed_price_rub, 0) > 0 AND COALESCE(o.commission_rub, 0) > 0`;
+
 // Публичный адрес сайта: из PUBLIC_BASE_URL или по заголовкам запроса (как в routes_partner.js).
 const PUBLIC_BASE = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
 const baseUrl = (req) => PUBLIC_BASE || `${req.protocol}://${req.headers.host}`;
@@ -85,7 +98,8 @@ export default function registerAdminRoutes(app) {
       `SELECT o.id, o.created_at, o.name, o.phone, o.address, o.district, o.status, o.budget_rub, o.category,
               o.calc_low, o.calc_high, o.agreed_price_rub, o.commission_rub, o.partner_commission_rub, o.ref, o.photos,
               o.preferred_date, o.preferred_time, o.scheduled_at, o.comment, o.addons, o.expires_at,
-              o.commission_due_at, o.commission_paid_at,
+              o.commission_due_at, o.commission_paid_at, (${BOARD_STAGE}) AS board_stage,
+              (${CAN_RESTORE_WORK}) AS can_restore_work, (${CAN_RESTORE_COMMISSION}) AS can_restore_commission,
               o.assigned_master_id, am.name AS master_name, am.phone AS master_phone, o.items,
               ev.at AS last_at, ev.note AS last_note, ev.to_status AS last_status,
               COALESCE((
@@ -98,13 +112,7 @@ export default function registerAdminRoutes(app) {
          FROM orders o LEFT JOIN masters am ON am.id = o.assigned_master_id
          LEFT JOIN LATERAL (SELECT e.at, e.note, e.to_status FROM deal_events e
                              WHERE e.order_id = o.id ORDER BY e.at DESC, e.id DESC LIMIT 1) ev ON true
-        ORDER BY
-          CASE
-            WHEN o.status IN ('open','assigned','agreed','en_route','working')
-              OR (o.status = 'done' AND o.commission_due_at IS NOT NULL AND o.commission_rub > 0 AND o.commission_paid_at IS NULL)
-            THEN 0 ELSE 1
-          END,
-          o.created_at DESC LIMIT 500`,
+        ORDER BY ((${BOARD_STAGE}) = 'archive'), o.created_at DESC LIMIT 500`,
     );
     return { orders: r.rows };
   });
@@ -117,8 +125,9 @@ export default function registerAdminRoutes(app) {
 
     const r = await q(
       `WITH changed AS (
-         UPDATE orders SET commission_paid_at = CASE WHEN $2 THEN now() END
-          WHERE id = $1 AND status = 'done' AND commission_due_at IS NOT NULL AND commission_rub > 0
+         UPDATE orders SET commission_paid_at = CASE WHEN $2 THEN now() END,
+                           commission_due_at = COALESCE(commission_due_at, completed_at, now())
+          WHERE id = $1 AND status = 'done' AND commission_rub > 0 AND ($2 OR commission_due_at IS NOT NULL)
             AND (commission_paid_at IS NOT NULL) <> $2
           RETURNING id, commission_paid_at
        ), event AS (
@@ -131,12 +140,74 @@ export default function registerAdminRoutes(app) {
     if (r.rowCount) return { ok: true, commission_paid_at: r.rows[0].commission_paid_at };
     const existing = (await q(
       `SELECT commission_paid_at FROM orders
-        WHERE id = $1 AND status = 'done' AND commission_due_at IS NOT NULL AND commission_rub > 0`,
-      [id],
+        WHERE id = $1 AND status = 'done' AND commission_rub > 0 AND ($2 OR commission_due_at IS NOT NULL)`,
+      [id, paid],
     )).rows[0];
     if (existing && Boolean(existing.commission_paid_at) === paid)
       return { ok: true, commission_paid_at: existing.commission_paid_at };
     return reply.code(409).send({ ok: false, error: "Для этой заявки отметка об оплате недоступна" });
+  });
+
+  app.post("/api/admin/orders/:id/restore", { onRequest: app.basicAuth }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const stage = req.body?.stage;
+    const labels = { new: "Новые", work: "В работе", commission: "К оплате комиссии" };
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof stage !== "string" || !Object.hasOwn(labels, stage))
+      return reply.code(400).send({ ok: false, error: "Выберите заявку и этап возврата" });
+
+    const r = await q(
+      `WITH candidate AS (
+         SELECT o.id, o.status AS from_status, o.commission_paid_at AS was_paid,
+                CASE
+                  WHEN $2 = 'new' THEN 'open'
+                  WHEN $2 = 'commission' THEN 'done'
+                  WHEN o.agreed_price_rub > 0 AND (o.scheduled_at IS NOT NULL OR o.status = 'done'
+                        OR o.commission_paid_at IS NOT NULL) THEN 'agreed'
+                  ELSE 'assigned'
+                END AS next_status
+           FROM orders o
+          WHERE o.id = $1 AND (${BOARD_STAGE}) = 'archive'
+            AND ($2 = 'new' OR ($2 = 'work' AND ${CAN_RESTORE_WORK})
+                           OR ($2 = 'commission' AND ${CAN_RESTORE_COMMISSION}))
+          FOR UPDATE OF o
+       ), changed AS (
+         UPDATE orders o SET status = c.next_status,
+           assigned_master_id = CASE WHEN $2 <> 'new' THEN o.assigned_master_id END,
+           chosen_offer_id = CASE WHEN $2 <> 'new' THEN o.chosen_offer_id END,
+           agreed_price_rub = CASE WHEN $2 <> 'new' THEN o.agreed_price_rub END,
+           commission_rub = CASE WHEN $2 <> 'new' THEN o.commission_rub END,
+           partner_commission_rub = CASE WHEN $2 <> 'new' THEN o.partner_commission_rub END,
+           platform_pct_at_choice = CASE WHEN $2 <> 'new' THEN o.platform_pct_at_choice END,
+           partner_pct_at_choice = CASE WHEN $2 <> 'new' THEN o.partner_pct_at_choice END,
+           scheduled_at = CASE WHEN $2 <> 'new' THEN o.scheduled_at END,
+           contact_revealed_at = CASE WHEN c.next_status = 'assigned' THEN now()
+                                     WHEN $2 <> 'new' THEN o.contact_revealed_at END,
+           agreement_reminder_at = NULL,
+           expires_at = CASE WHEN $2 <> 'new' THEN o.expires_at END,
+           cancelled_at = NULL, cancel_reason = NULL,
+           completed_at = CASE WHEN $2 = 'commission' THEN COALESCE(o.completed_at, now()) END,
+           commission_due_at = CASE WHEN $2 = 'commission' THEN COALESCE(o.commission_due_at, o.completed_at, now())
+                                    WHEN $2 = 'work' THEN o.commission_due_at END,
+           commission_paid_at = CASE WHEN $2 = 'work' THEN o.commission_paid_at END
+          FROM candidate c WHERE o.id = c.id
+          RETURNING o.id, o.status, c.from_status, c.was_paid
+       ), offers_reopened AS (
+         UPDATE offers f SET status = 'active'
+           FROM changed c, masters m
+          WHERE c.status = 'open' AND f.order_id = c.id AND m.id = f.master_id AND m.status = 'active'
+            AND f.status IN ('accepted','rejected','expired')
+       ), event AS (
+         INSERT INTO deal_events (order_id, actor_type, from_status, to_status, note)
+         SELECT id, 'admin', from_status, status,
+                $3::text || CASE WHEN was_paid IS NOT NULL AND $2 <> 'work' THEN '. Отметка об оплате снята' ELSE '' END
+           FROM changed
+       )
+       SELECT id, status FROM changed`,
+      [id, stage, `Заявка возвращена из архива на этап «${labels[stage]}»`],
+    );
+    if (!r.rowCount)
+      return reply.code(409).send({ ok: false, error: "Заявка уже на доске или для выбранного этапа не хватает данных. Обновите список." });
+    return { ok: true, status: r.rows[0].status };
   });
 
   // Дашборд владельца. Период: ?days=7|30|90|0 (0 = за всё время).

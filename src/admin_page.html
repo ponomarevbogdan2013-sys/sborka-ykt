@@ -37,7 +37,7 @@
   .phrow a{display:block;width:88px;height:88px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--card2)}
   .phrow img{width:100%;height:100%;object-fit:cover;display:block}
 
-  .orders-board{display:grid;grid-template-columns:repeat(4,minmax(223px,1fr));align-items:start;gap:12px;overflow-x:auto;padding:2px 2px 12px;scroll-snap-type:x proximity}
+  .orders-board{display:grid;grid-template-columns:repeat(3,minmax(223px,1fr));align-items:start;gap:12px;overflow-x:auto;padding:2px 2px 12px;scroll-snap-type:x proximity}
   .orders-lane{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:8px;min-width:0;scroll-snap-align:start}
   .orders-lane h2{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 2px 8px;color:var(--navy);font-size:14px}
   .orders-lane h2 span{font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -46,8 +46,9 @@
   .order-ticket summary .sub{font-weight:500}
   .order-ticket .row{margin:0;padding:10px 11px}
   .order-ticket .acts{margin:0;padding:0 10px 10px}
+  .order-ticket .acts select{max-width:100%;min-width:0}
   .order-ticket .row .acts{padding:0;margin-top:8px}
-  @media(max-width:600px){.orders-board{grid-template-columns:repeat(4,minmax(min(80vw,270px),1fr))}}
+  @media(max-width:600px){.orders-board{grid-template-columns:repeat(3,minmax(min(80vw,270px),1fr))}}
 
   /* ---- Дашборд: только токены app.css ---- */
   button.chip{font-family:inherit;min-height:44px}
@@ -166,7 +167,7 @@ function describe(e){
   if(e.actor_type==='client'&&e.to_status==='agreed')return{t:'Клиент подтвердил: договорились с мастером',s:`${ord} · ${cl}`};
   if(e.actor_type==='master'&&e.to_status)return{t:`${{agreed:'Договорился с клиентом',en_route:'Выехал',working:'Приступил к работе',done:'Завершил заказ'}[e.to_status]||e.to_status} — ${mst}`,s:`${ord} · ${cl}`};
   if(e.to_status==='cancelled')return{t:'Заявка отменена клиентом',s:`${ord} · ${cl}${e.note&&e.note!=='клиент отменил'?' · '+e.note:''}`};
-  if(e.actor_type==='admin')return{t:e.to_status?`Вы сменили статус: ${STATUS[e.to_status]||e.to_status}`:note,s:`${ord} · ${cl}`};
+  if(e.actor_type==='admin')return{t:note&&note!=='смена статуса вручную'?note:`Вы сменили статус: ${STATUS[e.to_status]||e.to_status}`,s:`${ord} · ${cl}`};
   if(/^отзыв/.test(note))return{t:`Отзыв клиента о мастере ${e.assigned_master_name||''}: ${note.replace(/^отзыв\s*/,'')}`,s:`${ord} · ${cl}`};
   if(e.actor_type==='client'&&['assigned','agreed'].includes(e.from_status)&&e.to_status==='open')return{t:'Не договорились — заявка снова в поиске',s:`${ord} · ${cl} · ${note}`};
   if(e.to_status==='open')return{t:'Новая заявка',s:`${ord} · ${cl}${e.address?' · '+e.address:''}`};
@@ -195,17 +196,8 @@ async function journal(){
 }
 
 // ---------- Заказы и отклики ----------
-const inProgress=o=>['assigned','agreed','en_route','working'].includes(o.status);
-const inArchive=o=>['cancelled','expired','spam'].includes(o.status);
-const tracksCommission=o=>o.status==='done'&&o.commission_due_at&&o.commission_rub>0;
-const awaitsCommission=o=>tracksCommission(o)&&!o.commission_paid_at;
-const ORDER_LANES=[
-  ['Новые',o=>o.status==='open'],
-  ['В работе',inProgress],
-  ['К оплате комиссии',awaitsCommission],
-  ['Готово',o=>o.status==='done'&&!awaitsCommission(o)],
-];
-const dealStatus=o=>o.status==='open'?(o.offers.some(f=>f.status==='active')?'Есть отклики':'Ждёт откликов'):
+const inArchive=o=>o.board_stage==='archive';
+const ORDER_LANES=[['new','Новые'],['work','В работе'],['commission','К оплате комиссии']];const dealStatus=o=>o.status==='open'?(o.offers.some(f=>f.status==='active')?'Есть отклики':'Ждёт откликов'):
   o.status==='assigned'?'Ждёт договорённости':['en_route','working'].includes(o.status)?'Договорились':STATUS[o.status];
  const OFFER_ST={active:'ждёт выбора',accepted:'выбран',rejected:'не выбран',declined:'не договорились',withdrawn:'отозван',expired:'истёк'};
 // Заказ целиком одной карточкой: клиент, что заказал, когда, фото, комментарий, мастер и деньги, все отклики.
@@ -240,26 +232,49 @@ function orderDetails(o,reload){
         h('span',null,f.master_name,f.verified?' ✓':'',` ${tel(f.master_phone)}`,f.note&&` — «${f.note}»`),
         h('span',null,h('span',{class:'sum'},rub(f.price)),` · ${OFFER_ST[f.status]||f.status} · ${fmt(f.at)}`)))]:h('div',{class:'sub',style:'margin:0'},'Откликов пока нет',hanging&&o.expires_at&&` · заявка истекает ${fmt(o.expires_at)}`)),
     o.last_at&&h('div',{class:'sub'},`Последнее событие ${fmt(o.last_at)}`,o.last_note?`: ${o.last_note}`:o.last_status?`: ${STATUS[o.last_status]||o.last_status}`:''),
-    h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),sel));
+    h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),!inArchive(o)&&sel));
 }
-async function markCommission(o,paid,button){
-  const message=paid?`Подтвердить получение ${rub(o.commission_rub)} по заявке #${o.id}?`:`Снять отметку об оплате по заявке #${o.id}?`;
-  if(!confirm(message))return;
+async function markCommission(o,button){
+  if(!confirm(`Подтвердить получение ${rub(o.commission_rub)} по заявке #${o.id}?`))return;
   button.disabled=true;err('');
   try{
-    await api('/api/admin/orders/'+o.id+'/commission',{method:'POST',body:JSON.stringify({paid})});
+    await api('/api/admin/orders/'+o.id+'/commission',{method:'POST',body:JSON.stringify({paid:true})});
     await orders();
   }catch(e){err(e.message);button.disabled=false;}
 }
-function orderTicket(o){
+function restoreControl(o){
+  const select=h('select',{required:true,'aria-label':'Этап возврата'},h('option',{value:''},'Вернуть на этап…'),
+    ORDER_LANES.map(([stage,label])=>{
+      const disabled=stage==='work'&&!o.can_restore_work||stage==='commission'&&!o.can_restore_commission;
+      const hint=stage==='work'?'нужен мастер':'нужна комиссия';
+      return h('option',{value:stage,disabled},disabled?label+' ('+hint+')':label);
+    }));
+  const button=h('button',{type:'submit',class:'btn ghost'},'Вернуть');
+  return h('form',{class:'acts',onsubmit:async e=>{
+    e.preventDefault();
+    const stage=select.value;
+    if(!stage)return;
+    const label=select.selectedOptions[0].textContent;
+    const detail=stage==='new'?'\nНазначение мастера и расчёт комиссии будут сброшены.':
+      stage==='commission'&&o.commission_paid_at?'\nОтметка об оплате будет снята.':'';
+    if(!confirm(`Вернуть заявку #${o.id} на этап «${label}»?`+detail))return;
+    button.disabled=true;err('');
+    try{
+      await api('/api/admin/orders/'+o.id+'/restore',{method:'POST',body:JSON.stringify({stage})});
+      state.ordersArchive=false;
+      await orders();
+      view.querySelector('[data-stage="'+stage+'"]')?.scrollIntoView({block:'nearest',inline:'start'});
+    }catch(error){err(error.message);button.disabled=false;}
+  }},select,button);
+}function orderTicket(o){
   const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
-  const waiting=awaitsCommission(o);
-  const payment=tracksCommission(o)&&h('div',{class:'acts'},
-    h('button',{type:'button',class:'btn '+(waiting?'primary':'ghost'),onclick:e=>markCommission(o,waiting,e.currentTarget)},
-      waiting?'Комиссия получена':'Снять отметку об оплате'));
+  const waiting=o.board_stage==='commission';
+  const canMarkPayment=o.status==='done'&&o.commission_rub>0&&!o.commission_paid_at;
+  const payment=canMarkPayment&&h('div',{class:'acts'},
+    h('button',{type:'button',class:'btn primary',onclick:e=>markCommission(o,e.currentTarget)},'Комиссия получена'));
   const paymentLabel=waiting?'К оплате '+rub(o.commission_rub):
     o.commission_paid_at?'Комиссия получена '+fmt(o.commission_paid_at):
-    o.status==='done'&&!o.commission_due_at?'Оплата ранее не отслеживалась':null;
+    canMarkPayment?'Комиссия '+rub(o.commission_rub)+' · оплата ранее не отслеживалась':null;
   return h('article',{class:'card order-ticket'},
     h('details',null,
       h('summary',null,`#${o.id} · ${items||catName(o.category)}`,
@@ -268,7 +283,7 @@ function orderTicket(o){
         h('div',{class:'sub'},o.scheduled_at?'Выезд '+fmt(o.scheduled_at):fmt(o.created_at)),
         paymentLabel&&h('div',{class:'sum'},paymentLabel)),
       orderDetails(o,orders)),
-    payment);
+    payment,inArchive(o)&&restoreControl(o));
 }
 async function orders(){
   const {orders:all}=await api('/api/admin/orders-full');
@@ -279,9 +294,9 @@ async function orders(){
     .sort((a,b)=>ord==='new'?t(b)-t(a):t(a)-t(b));
   const priorScroll=view.querySelector('.orders-board')?.scrollLeft||0;
   const board=h('div',{class:'orders-board',tabindex:'0','aria-label':'Доска заказов'},
-    ORDER_LANES.map(([title,matches])=>{
-      const cards=list.filter(matches);
-      return h('section',{class:'orders-lane'},
+    ORDER_LANES.map(([stage,title])=>{
+      const cards=list.filter(o=>o.board_stage===stage);
+      return h('section',{class:'orders-lane','data-stage':stage},
         h('h2',null,title,h('span',null,cards.length)),
         cards.length?cards.map(orderTicket):h('div',{class:'empty'},'Нет заявок'));
     }));
