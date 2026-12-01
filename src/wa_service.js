@@ -12,10 +12,11 @@ import "dotenv/config";
 import http from "node:http";
 import P from "pino";
 import {
-  makeWASocket, BufferJSON, initAuthCreds, DisconnectReason, fetchLatestBaileysVersion,
+  makeWASocket, BufferJSON, initAuthCreds, DisconnectReason, fetchLatestWaWebVersion,
   proto, Browsers, jidDecode, isPnUser,
 } from "baileys";
 import { SocksProxyAgent } from "socks-proxy-agent";
+import { ProxyAgent } from "undici";
 import { q, pool } from "./db.js";
 
 const PORT = Number(process.env.WA_PORT || 3101);
@@ -27,6 +28,8 @@ const MIN_GAP_MS = Number(process.env.MESSENGER_MIN_GAP_SEC || 20) * 1000;
 // Обход — локальный SOCKS5-прокси sing-box (VLESS+Reality), если настроен в .env.
 const WA_PROXY_URL = process.env.OUTBOUND_SOCKS_PROXY || "";
 const waProxyAgent = WA_PROXY_URL ? new SocksProxyAgent(WA_PROXY_URL) : undefined;
+const WA_HTTP_PROXY_URL = process.env.OUTBOUND_HTTP_PROXY || "";
+const waVersionDispatcher = WA_HTTP_PROXY_URL ? new ProxyAgent(WA_HTTP_PROXY_URL) : undefined;
 
 if (!TOKEN) {
   console.error("wa: нет MESSENGER_INTERNAL_TOKEN в .env — останавливаюсь");
@@ -84,6 +87,7 @@ let state = "idle";
 let lastQr = null;
 let me = null;
 let retry = 0;
+let lastKnownWaVersion;
 
 async function hasSession() {
   const c = await readRow("creds");
@@ -94,9 +98,15 @@ async function connect() {
   if (sock) return;
   state = "connecting";
   const { state: auth, saveCreds } = await useDbAuthState();
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  // WhatsApp отклоняет устаревшие версии при входе и привязке (код 405).
+  const { version, isLatest } = await fetchLatestWaWebVersion({
+    signal: AbortSignal.timeout(8000),
+    ...(waVersionDispatcher ? { dispatcher: waVersionDispatcher } : {}),
+  });
+  if (isLatest) lastKnownWaVersion = version;
+  else console.warn("wa: не удалось получить актуальную версию WhatsApp Web");
   const s = makeWASocket({
-    version,
+    version: lastKnownWaVersion ?? version,
     auth,
     logger,
     browser: Browsers.ubuntu("Chrome"),
