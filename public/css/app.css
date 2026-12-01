@@ -132,7 +132,8 @@ p.lead{margin:0 0 15px;color:var(--muted);font-size:13.5px;line-height:1.5}
 
 .field{margin-bottom:13px}
 .date-time-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
-.inp[type="date"],.inp[type="time"]{display:block;min-width:0;max-width:100%;min-height:44px}
+.inp[type="date"],.inp[data-clock]{display:block;min-width:0;max-width:100%;min-height:44px;font-size:16px}
+.inp[type="date"]:focus,.inp[data-clock]:focus{outline:2px solid var(--navy);outline-offset:-2px}
 @media(max-width:480px){.date-time-fields{grid-template-columns:minmax(0,1fr)}}
 .field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:0 2px 6px;letter-spacing:.2px}
 .inp{width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 13px;font-family:inherit;font-size:14px}

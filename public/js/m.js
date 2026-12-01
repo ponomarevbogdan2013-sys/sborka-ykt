@@ -361,8 +361,9 @@ $('#offerSend').onclick=async()=>{
   err('offerErr','');
   const price=numOnly($('#o_price').value);
   if(price<300)return err('offerErr','Укажите цену');
-  const d=$('#o_date').value,t=$('#o_time').value;
-  const can_start_at=d?(d+'T'+(t||'09:00')):null;
+  const date=$('#o_date').value,time=$('#o_time');
+  if(!time.checkValidity())return err('offerErr','Введите время в формате ЧЧ:ММ, например 14:30');
+  const can_start_at=date?(date+'T'+(time.value||'09:00')):null;
   try{
     await jpost('/master/orders/'+state.offerOrder.id+'/offer',{price_rub:price,can_start_at,note:$('#o_note').value.trim()});
     showView('feed');loadFeed();
@@ -392,7 +393,7 @@ function agreementForm(d){
     <summary class="btn navy">Договорились</summary>
     <form data-agreement="${d.id}">
       <div class="field"><label for="visit-date-${d.id}">Дата выезда</label><input id="visit-date-${d.id}" class="inp" name="visit_date" type="date" required></div>
-      <div class="field"><label for="visit-time-${d.id}">Время по Якутску</label><input id="visit-time-${d.id}" class="inp" name="visit_time" type="time" required></div>
+      <div class="field"><label for="visit-time-${d.id}">Время по Якутску</label><input id="visit-time-${d.id}" class="inp" name="visit_time" type="text" data-clock inputmode="numeric" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="ЧЧ:ММ" title="Введите время в формате ЧЧ:ММ, например 14:30" autocomplete="off" required></div>
       <div class="field"><label for="visit-price-${d.id}">Итоговая сумма, ₽</label><input id="visit-price-${d.id}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
       <div class="formerr" role="alert" hidden></div>
       <button class="btn primary" type="submit">Подтвердить договорённость</button>
