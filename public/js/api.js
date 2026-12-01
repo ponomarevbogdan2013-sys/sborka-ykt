@@ -5,6 +5,8 @@
    Поля формы: #f_name #f_phone #f_address #f_date #f_time #budgetInp #f_comment
                #f_photos (file, multiple)  #leadSubmit  #formErr (div, hidden) */
 
+import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261201a";
+
 (function () {
   "use strict";
 
@@ -36,7 +38,7 @@
     var name = ($("f_name") && $("f_name").value || "").trim();
     var phone = ($("f_phone") && $("f_phone").value || "").trim();
     if (name.length < 2) return showErr("Напишите, как к вам обращаться");
-    if (digits(phone).length < 10) return showErr("Проверьте номер телефона");
+    if (!normalizeOrderPhone(phone)) return showErr(ORDER_PHONE_ERROR);
 
     var order = (typeof window.getCalcState === "function")
       ? window.getCalcState()

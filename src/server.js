@@ -13,7 +13,8 @@ import rateLimit from "@fastify/rate-limit";
 import { q } from "./db.js";
 import { calcEstimate, CATALOG, DEFAULT_CATEGORY, categoryLabel } from "./pricing.js";
 import { notify, formatLead, sendOwnerPhotos } from "./notify.js";
-import { clean, toInt, normPhone, newToken, PHONE_RE, isTestName } from "./util.js";
+import { clean, toInt, normPhone, newToken, isTestName } from "./util.js";
+import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "../public/js/order-phone.js";
 import { readSession } from "./auth.js";
 import registerMasterRoutes from "./routes_master.js";
 import registerClientRoutes from "./routes_client.js";
@@ -64,7 +65,7 @@ function timingSafeEqualStr(a, b) {
   return diff === 0;
 }
 
-// ---- helpers (clean/toInt/normPhone/newToken/PHONE_RE — из util.js) ----
+// ---- helpers (clean/toInt/normPhone/newToken — из util.js) ----
 const IMG_EXT = {
   "image/jpeg": ".jpg", "image/pjpeg": ".jpg", "image/png": ".png",
   "image/webp": ".webp", "image/heic": ".heic", "image/heif": ".heif", "image/gif": ".gif",
@@ -258,14 +259,11 @@ async function createOrder(req, reply) {
   }
 
   const name = clean(b.name, 120);
-  const phone = clean(b.phone, 24);
+  const phone = typeof b.phone === "string" ? b.phone.trim() : "";
   if (name.length < 2) return reply.code(400).send({ ok: false, error: "Укажите имя" });
-  if (!PHONE_RE.test(phone))
-    return reply.code(400).send({ ok: false, error: "Проверьте номер телефона" });
 
-  const nphone = normPhone(phone);
-  if (nphone.length < 10)
-    return reply.code(400).send({ ok: false, error: "Проверьте номер телефона" });
+  const nphone = normalizeOrderPhone(phone);
+  if (!nphone) return reply.code(400).send({ ok: false, error: ORDER_PHONE_ERROR });
 
   const address = clean(b.address, 300) || null;
   const district = clean(b.district, 80) || null;
