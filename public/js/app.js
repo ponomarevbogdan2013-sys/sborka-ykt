@@ -32,7 +32,8 @@ function applyLabels(){
 
 function stepRow(x){
   const r=document.createElement('div');r.className='calc-row';
-  r.innerHTML=`<div class="nm">${x.nm}<div class="unit">${x.unit}</div></div>
+  const unitLabel=x.unit&&x.unit!=='шт'?`<div class="unit">${x.unit}</div>`:'';
+  r.innerHTML=`<div class="nm">${x.nm}${unitLabel}</div>
   <div class="step"><button type="button" aria-label="меньше">–</button><span id="q_${x.id}">0</span><button type="button" aria-label="больше">+</button></div>`;
   const [minus,plus]=r.querySelectorAll('button');
   minus.onclick=()=>{x.q=Math.max(0,x.q-1);$id('q_'+x.id).textContent=x.q;recalc();};
