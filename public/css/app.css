@@ -119,6 +119,7 @@ p.lead{margin:0 0 15px;color:var(--muted);font-size:13.5px;line-height:1.5}
 .total .lbl{font-size:12.5px;color:var(--muted);font-weight:600}
 .total .val{font-size:26px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .total .hint{font-size:11.5px;color:var(--faint);margin-top:3px}
+.total + .field{margin-top:16px}
 .btn{width:100%;border:0;border-radius:13px;padding:14px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;margin-top:12px;transition:.15s}
 .btn.primary{background:var(--amber);color:#3a2405}
 .btn.navy{background:var(--navy);color:#fff}
