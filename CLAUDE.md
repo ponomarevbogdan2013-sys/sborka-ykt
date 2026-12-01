@@ -90,10 +90,10 @@ git add -A && git commit -m "…" && git push
 
 ## Прайс калькулятора — `public/catalog.json` (единственный источник)
 
-Все цены, подписи категорий и допы — в **`public/catalog.json`**: `{ furniture|doors|plumbing: {label, subtitle, listLabel, photoHint, whenLabel, emptyHint, title, items:[{id,nm,pr,unit}], addons:[{id,nm,pr,mult?,unit?,after?}]} }`. Таблицу цен здесь больше не дублируем — смотреть файл.
+Все цены, подписи категорий и допы — в **`public/catalog.json`**: `{ furniture|doors|plumbing: {label, subtitle, listLabel, photoHint, whenLabel, emptyHint, title, items:[{id,nm,pr,unit}], addons:[{id,nm,pr,mult?,unit?}]} }`. Таблицу цен здесь больше не дублируем — смотреть файл.
 - Браузер берёт его `fetch('/catalog.json')` (`public/js/app.js`), бэк читает `fs.readFileSync` при старте (`src/pricing.js`). В `pricing.js` и `app.js` массивов цен НЕТ — только формула: низ = округл_100(сумма×mult), верх = округл_100(сумма×mult×1.2).
-- Позиции/допы, которых нет в категории заказа, бэк отбрасывает. Доп с `unit` — поштучный (степпер), `after` — после какой позиции его показать (врезка в столешницу — под проектной кухней). `mult` — надбавка («Срочно» ×1.2, только у мебели).
-- Цены показываются с префиксом «от», кроме «Срочно» (+20%). Вилка — сумма…сумма×1.2.
+- Позиции/допы, которых нет в категории заказа, бэк отбрасывает. Доп с `unit` считается поштучно и показывается со степпером в разделе «Дополнительно». `mult` — надбавка («Срочно» ×1.2, только у мебели).
+- Цены отдельных работ и допов скрыты. Итоговый блок «Рекомендуемая цена» показывает вилку и прокручивается вместе со страницей.
 - `GET /api/pricing` отдаёт весь каталог как есть.
 
 **Как менять прайс:** правка `public/catalog.json` → `systemctl restart sborka-web` (бэк читает файл только при старте; браузеры получают новый файл сразу — он отдаётся с `Cache-Control: no-cache`) → проверить `/api/pricing` и что в логе нет `вилка фронта … ≠ бэк`. Если меняется ФОРМАТ данных (новое поле) — ещё `app.js` (`recalc`/`getCalcState`), `pricing.js` (`calcEstimate`), `server.js` (`normalizeOrder`) и версия `?v=` у `js/app.js` в `index.html`.

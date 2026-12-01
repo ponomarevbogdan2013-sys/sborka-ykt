@@ -101,21 +101,21 @@ p.lead{margin:0 0 15px;color:var(--muted);font-size:13.5px;line-height:1.5}
 .calc-row{display:flex;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid var(--line)}
 .calc-row:last-child{border-bottom:0}
 .calc-row .nm{flex:1;font-size:14px;font-weight:600}
-.calc-row .pr{font-size:11.5px;color:var(--muted);margin-top:1px;font-weight:500}
+.calc-row .unit{font-size:11.5px;color:var(--muted);margin-top:1px;font-weight:500}
 .step{display:flex;align-items:center;gap:0;background:var(--card2);border-radius:10px;border:1px solid var(--line)}
-.step button{width:30px;height:30px;border:0;background:transparent;color:var(--navy);font-size:18px;font-weight:700;cursor:pointer;font-family:inherit}
+.step button{width:44px;height:44px;border:0;background:transparent;color:var(--navy);font-size:18px;font-weight:700;cursor:pointer;font-family:inherit}
 .step span{width:26px;text-align:center;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
 .addon{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
 .addon:last-child{border-bottom:0}
 .addon .nm{flex:1;font-size:13.5px;font-weight:600}
-.addon .pr{font-size:12px;color:var(--amber-ink);font-weight:700;white-space:nowrap}
+
 .chk{width:23px;height:23px;border-radius:7px;border:2px solid var(--line);flex:none;display:grid;place-items:center;transition:.15s}
 .addon.sel .chk{background:var(--amber);border-color:var(--amber)}
 .addon.sel .chk svg{opacity:1}
 .chk svg{width:13px;height:13px;stroke:#fff;stroke-width:3;fill:none;opacity:0}
 
-.total{position:sticky;bottom:0;margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:15px 16px;box-shadow:var(--shadow)}
-.total .rowt{display:flex;justify-content:space-between;align-items:baseline}
+.total{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:15px 16px;box-shadow:var(--shadow)}
+.total .rowt{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:baseline}
 .total .lbl{font-size:12.5px;color:var(--muted);font-weight:600}
 .total .val{font-size:26px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .total .hint{font-size:11.5px;color:var(--faint);margin-top:3px}

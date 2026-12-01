@@ -30,9 +30,9 @@ function applyLabels(){
   });
 }
 
-function stepRow(x,prefix){
+function stepRow(x){
   const r=document.createElement('div');r.className='calc-row';
-  r.innerHTML=`<div class="nm">${x.nm}<div class="pr">от ${prefix}${fmt(x.pr)} · ${x.unit}</div></div>
+  r.innerHTML=`<div class="nm">${x.nm}<div class="unit">${x.unit}</div></div>
   <div class="step"><button type="button" aria-label="меньше">–</button><span id="q_${x.id}">0</span><button type="button" aria-label="больше">+</button></div>`;
   const [minus,plus]=r.querySelectorAll('button');
   minus.onclick=()=>{x.q=Math.max(0,x.q-1);$id('q_'+x.id).textContent=x.q;recalc();};
@@ -45,23 +45,21 @@ function renderCalc(){
   items=c.items.map(it=>({...it,q:0}));
   addons=c.addons.map(a=>a.unit?{...a,q:0}:{...a,on:false});
   calcList.innerHTML='';addonList.innerHTML='';
-  items.forEach(it=>calcList.appendChild(stepRow(it,'')));
+  items.forEach(it=>calcList.appendChild(stepRow(it)));
   addons.forEach(a=>{
-    if(a.unit){ // поштучный доп (врезка в столешницу) — строка со степпером в «Что собрать», под указанной позицией
-      const r=stepRow(a,'+');
-      const anchor=a.after&&$id('q_'+a.after);
-      if(anchor) anchor.closest('.calc-row').after(r); else calcList.appendChild(r);
+    if(a.unit){
+      addonList.appendChild(stepRow(a));
       return;
     }
     const r=document.createElement('div');r.className='addon';
     r.innerHTML=`<div class="chk"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div>
-  <div class="nm">${a.nm}</div><div class="pr">${a.pr?'от +'+fmt(a.pr):'+'+Math.round((a.mult-1)*100)+'%'}</div>`;
+  <div class="nm">${a.nm}</div>`;
     r.onclick=()=>{a.on=!a.on;r.classList.toggle('sel',a.on);recalc();};
     addonList.appendChild(r);
   });
-  const addonBlock=addonList.previousElementSibling; // eyebrow «Дополнительно» — прячем, если допов-галочек нет
-  const anyCheck=addons.some(a=>!a.unit);
-  addonList.hidden=!anyCheck;if(addonBlock&&addonBlock.classList.contains('eyebrow'))addonBlock.hidden=!anyCheck;
+  const addonBlock=addonList.previousElementSibling;
+  addonList.hidden=addons.length===0;
+  if(addonBlock&&addonBlock.classList.contains('eyebrow'))addonBlock.hidden=addonList.hidden;
   applyLabels();
   recalc();
 }
@@ -90,7 +88,7 @@ function recalc(){
   const mid=Math.round((low+high)/2);
   lastTotal={low,high,mid};
   totalEl.textContent=fmt(low)+' – '+fmt(high);
-  hintEl.textContent='Цена ориентировочная.';
+  hintEl.textContent='';
   $id('budgetInp').value=mid.toLocaleString('ru-RU');
 }
 
