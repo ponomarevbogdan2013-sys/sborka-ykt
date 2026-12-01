@@ -293,6 +293,13 @@ const masterCollator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
 async function orders(){
   const {orders:all}=await api('/api/admin/orders-full');
   const cf=state.cat||'all', archive=Boolean(state.ordersArchive), ord=state.oord||'new';
+  const inCategory=all.filter(o=>cf==='all'||o.category===cf);
+  const inView=inCategory.filter(o=>inArchive(o)===archive);
+  const orderCounts=new Map();
+  for(const order of inView){
+    const id=orderMasterId(order);
+    orderCounts.set(id,(orderCounts.get(id)||0)+1);
+  }
   const masters=new Map(all.filter(o=>orderMasterId(o)!=='none')
     .map(o=>[orderMasterId(o),o.master_name||'Мастер #'+orderMasterId(o)]));
   const compareMasters=([idA,nameA],[idB,nameB])=>masterCollator.compare(nameA,nameB)||masterCollator.compare(idA,idB);
@@ -300,14 +307,18 @@ async function orders(){
   for(const name of masters.values())nameCounts.set(name,(nameCounts.get(name)||0)+1);
   const masterFilter=state.ordersMaster==='none'||masters.has(state.ordersMaster)?state.ordersMaster:'all';
   const masterSelect=h('select',{class:'inp','aria-label':'Фильтр по мастеру',onchange:e=>{state.ordersMaster=e.target.value;orders();}},
-    h('option',{value:'all'},'Все мастера'),h('option',{value:'none'},'Без мастера'),
-    [...masters.entries()].sort(compareMasters).map(([id,name])=>
-      h('option',{value:id},nameCounts.get(name)>1?name+' · #'+id:name)));
+    h('option',{value:'all'},`Все мастера (${inView.length})`),
+    h('option',{value:'none'},`Без мастера (${orderCounts.get('none')||0})`),
+    [...masters.entries()].sort(compareMasters).map(([id,name])=>{
+      const label=nameCounts.get(name)>1?name+' · #'+id:name;
+      return h('option',{value:id},`${label} (${orderCounts.get(id)||0})`);
+    }));
   masterSelect.value=masterFilter;
 
-  const matching=all.filter(o=>(cf==='all'||o.category===cf)&&(masterFilter==='all'||orderMasterId(o)===masterFilter));
+  const matchesMaster=o=>masterFilter==='all'||orderMasterId(o)===masterFilter;
+  const matching=inCategory.filter(matchesMaster);
   const t=o=>new Date(o.created_at).getTime();
-  const list=matching.filter(o=>inArchive(o)===archive).sort((a,b)=>{
+  const list=inView.filter(matchesMaster).sort((a,b)=>{
     if(ord==='master'){
       const idA=orderMasterId(a),idB=orderMasterId(b);
       if(idA!==idB){
