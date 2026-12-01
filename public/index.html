@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Дом Мастеров — сборка мебели в Якутске</title>
-<link rel="stylesheet" href="css/app.css?v=20261201b">
+<link rel="stylesheet" href="css/app.css?v=20261201e">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -65,7 +65,7 @@
               <div class="hint" id="calcHint">Выберите, что нужно собрать</div>
             </div>
 
-            <div class="field"><label>Ваш бюджет, ₽</label><input class="inp" id="budgetInp" name="budget" inputmode="numeric" value="16 000"></div>
+            <div class="field"><label for="budgetInp">Ваш бюджет, ₽</label><input class="inp" id="budgetInp" name="budget" inputmode="numeric" autocomplete="off"></div>
 
             <div class="field"><label>Фото</label>
               <label class="photos" style="cursor:pointer;display:flex;gap:9px">
@@ -82,9 +82,9 @@
             <div class="eyebrow">Детали заказа</div>
             <div class="field"><label>Адрес</label><input class="inp" id="f_address" name="address" placeholder="Улица, дом"></div>
             <div class="field"><label id="whenLabel">Когда собрать</label>
-              <div style="display:flex;gap:10px">
-                <input class="inp" id="f_date" name="date" type="date" style="flex:1">
-                <input class="inp" id="f_time" name="time" type="time" style="flex:1">
+              <div class="date-time-fields" role="group" aria-labelledby="whenLabel">
+                <input class="inp" id="f_date" name="date" type="date" aria-label="Дата">
+                <input class="inp" id="f_time" name="time" type="time" aria-label="Время">
               </div>
             </div>
 
@@ -148,7 +148,7 @@
     <button class="btn ghost" id="pinCancel" style="margin-top:8px">Отмена</button>
   </div>
 </div>
-<script src="js/app.js?v=20261201c"></script>
+<script src="js/app.js?v=20261201e"></script>
 <script type="module" src="js/api.js?v=20261201a"></script>
 <script src="js/ptr.js"></script>
 <script src="js/z.js?v=20261201c"></script>

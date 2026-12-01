@@ -90,7 +90,7 @@ function recalc(){
   lastTotal={low,high,mid};
   totalEl.textContent=fmt(low)+' – '+fmt(high);
   hintEl.textContent='';
-  $id('budgetInp').value=mid.toLocaleString('ru-RU');
+
 }
 
 // ===== Контракт для api.js: состав заказа из калькулятора =====
@@ -122,7 +122,7 @@ if(cTabCalc) cTabCalc.onclick=()=>switchView('calc');
 
 const again=$id('leadAgain');
 if(again) again.onclick=()=>{
-  ['f_name','f_phone','f_address','f_date','f_time'].forEach(id=>{const el=$id(id);if(el)el.value='';});
+  ['f_name','f_phone','f_address','f_date','f_time','budgetInp'].forEach(id=>{const el=$id(id);if(el)el.value='';});
   resetPhotoPreview();
   if(CATALOG)renderCalc();
   switchView('calc');
