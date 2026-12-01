@@ -101,7 +101,7 @@
       <div class="av">${esc((mst.name||'М').slice(0,1))}</div>
       <div><div class="nm">${esc(mst.name||'Мастер')} ${vf}</div>
         <div class="stars">${stars} <span style="color:var(--muted)">${(mst.rating_avg||5).toFixed(1)}</span></div>
-        <div class="rline">${mst.orders_done||0} заказов${off.note?' · '+esc(off.note):''} · анкета ›</div></div>
+        <div class="rline">${off.note?esc(off.note)+' · ':''}Анкета ›</div></div>
       <div class="oprice"><div class="v">${fmt(off.price_rub)}</div>
         <button class="btn navy" style="width:auto;margin:6px 0 0;padding:7px 14px;font-size:13px" data-choose="${off.id}">Выбрать</button></div>
     </div>`;
