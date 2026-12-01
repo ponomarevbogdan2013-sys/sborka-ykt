@@ -20,7 +20,8 @@ import registerMasterRoutes from "./routes_master.js";
 import registerClientRoutes from "./routes_client.js";
 import registerPartnerRoutes, { QR_VISIT_COOKIE } from "./routes_partner.js";
 import registerAdminRoutes from "./routes_admin.js";
-import registerMessengerRoutes, { enqueueNewOrderMasters } from "./messenger.js";
+import registerMessengerRoutes, { enqueueNewOrderMasters, messengerMode } from "./messenger.js";
+import { AGREEMENT_REMINDER, agreementReminderText, agreementStillPending, queueAgreementReminders } from "./order_agreement.js";
 import { sendToSubscriber, pushReady } from "./push.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -398,13 +399,29 @@ async function adminOrders(req) {
 app.get("/api/admin/orders", { onRequest: app.basicAuth }, adminOrders);
 app.get("/api/admin/leads", { onRequest: app.basicAuth }, adminOrders); // алиас
 
-const STATUSES = new Set(["open", "assigned", "agreed", "en_route", "working", "done", "cancelled", "expired", "spam"]);
+const STATUSES = new Set(["open", "assigned", "agreed", "done", "cancelled", "expired", "spam"]);
 app.post("/api/admin/orders/:id/status", { onRequest: app.basicAuth }, async (req, reply) => {
   const id = Number(req.params.id);
   const status = clean(req.body?.status, 20);
   if (!Number.isInteger(id) || !STATUSES.has(status)) return reply.code(400).send({ ok: false });
-  await q("UPDATE orders SET status = $1 WHERE id = $2", [status, id]);
-  await q(`INSERT INTO deal_events (order_id, actor_type, to_status, note) VALUES ($1,'admin',$2,'смена статуса вручную')`, [id, status]);
+  const updated = await q(
+    `WITH changed AS (
+       UPDATE orders SET status = $1,
+         contact_revealed_at = CASE WHEN $1 = 'assigned' AND status <> 'assigned' THEN now() ELSE contact_revealed_at END,
+         agreement_reminder_at = CASE WHEN $1 = 'assigned' AND status <> 'assigned' THEN NULL ELSE agreement_reminder_at END,
+         scheduled_at = CASE WHEN $1 = 'assigned' AND status <> 'assigned' THEN NULL ELSE scheduled_at END,
+         completed_at = CASE WHEN $1 = 'done' THEN COALESCE(completed_at, now()) ELSE completed_at END,
+         commission_due_at = CASE WHEN $1 = 'done' AND status <> 'done' THEN COALESCE(commission_due_at, now()) ELSE commission_due_at END
+       WHERE id = $2 AND ($1 <> 'agreed' OR (scheduled_at IS NOT NULL AND agreed_price_rub > 0))
+         AND ($1 <> 'assigned' OR assigned_master_id IS NOT NULL)
+       RETURNING id
+     )
+     INSERT INTO deal_events (order_id, actor_type, to_status, note)
+     SELECT id, 'admin', $1, 'смена статуса вручную' FROM changed`,
+    [status, id],
+  );
+  if (!updated.rowCount)
+    return reply.code(409).send({ ok: false, error: "Заявка недоступна для этого статуса. Для договорённости нужны дата, время и итоговая сумма." });
   return { ok: true };
 });
 
@@ -520,7 +537,11 @@ const NOTIF_TEMPLATES = {
   }),
   order_agreed: (p) => ({
     title: "Клиент подтвердил: договорились",
-    body: `Заявка №${p.order_id}: можно выезжать в назначенное время и отметить «Выехал» в приложении.`,
+    body: `Заявка №${p.order_id}: проверьте время выезда и итоговую сумму в приложении.`,
+  }),
+  [AGREEMENT_REMINDER]: (p) => ({
+    title: "Укажите условия договорённости",
+    body: agreementReminderText(p.order_id),
   }),
   order_reopened: (p) => ({
     title: "Заявка вернулась в поиск",
@@ -565,6 +586,13 @@ async function drainNotifications() {
         continue;
       }
       const payload = n.payload && typeof n.payload === "object" ? n.payload : {};
+      if (n.template === AGREEMENT_REMINDER && !(await agreementStillPending(n))) {
+        await q(
+          `UPDATE notifications SET status = 'skipped', sent_at = now(), error = 'условия уже заполнены или заявка изменилась' WHERE id = $1`,
+          [n.id],
+        );
+        continue;
+      }
       const { title, body } = tpl(payload);
       const url = await notifUrl(n.recipient_type, n.recipient_id, n.template);
 
@@ -606,13 +634,13 @@ async function drainNotifications() {
 try {
   await app.listen({ port: PORT, host: HOST });
   app.log.info(`СБОРКА веб — http://${HOST}:${PORT}`);
-  if (pushReady()) {
-    const timer = setInterval(() => drainNotifications().catch(() => {}), 15_000);
-    timer.unref?.();
-    app.log.info("воркер уведомлений: старт, тик 15с");
-  } else {
-    app.log.warn("воркер уведомлений не запущен: web-push не настроен (нет VAPID-ключей)");
-  }
+  const notificationTick = async () => {
+    await queueAgreementReminders(messengerMode() !== "off")
+      .catch((error) => app.log.error("напоминания о договорённости: " + error.message));
+    await drainNotifications();
+  };
+  const timer = setInterval(notificationTick, 15_000);
+  timer.unref?.();
 } catch (err) {
   app.log.error(err);
   process.exit(1);

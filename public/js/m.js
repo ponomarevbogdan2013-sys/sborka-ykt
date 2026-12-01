@@ -69,6 +69,13 @@ function openViewer(urls,start){
 
 // ---- Навигация ----
 const mTabs=$('#mTabs');
+function showCabinetStart(){
+  if(/^\/m\/deals\/?$/.test(location.pathname)){
+    showView('deals');loadDeals();
+  }else{
+    showView('feed');loadFeed();
+  }
+}
 function showView(v){
   document.querySelectorAll('[data-mv]').forEach(x=>x.classList.toggle('on',x.dataset.mv===v));
   $('.screen').scrollTop=0;
@@ -124,7 +131,7 @@ document.querySelectorAll('[data-authtab]').forEach(c=>c.onclick=()=>setAuthTab(
     document.querySelectorAll('.authtabbar').forEach(t=>t.hidden=false);
     setAuthTab('register');return;
   }
-  try{const me=await api('/master/me');onMe(me);showView('feed');loadFeed();}
+  try{const me=await api('/master/me');onMe(me);showCabinetStart();}
   catch(e){showView('auth');}
 })();
 
@@ -133,7 +140,7 @@ $('#loginBtn').onclick=async()=>{
   err('authErr','');
   try{
     await jpost('/master/login',{phone:$('#a_phone').value.trim(),password:$('#a_pass').value});
-    const me=await api('/master/me');onMe(me);showView('feed');loadFeed();
+    const me=await api('/master/me');onMe(me);showCabinetStart();
   }catch(e){err('authErr',e.message==='auth'?'Неверный телефон или пароль':e.message);}
 };
 
@@ -360,21 +367,50 @@ $('#offerSend').onclick=async()=>{
 };
 
 // ---- Мои сделки ----
-const STEPS=[['assigned','Назначен'],['agreed','Договорились'],['en_route','Едет'],['working','Собирает'],['done','Готово']];
-const OK_SVG='<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>';
-async function loadDeals(){
+const visitFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+let dealsRequest=0;
+async function loadDeals(force=false){
+  const list=$('#dealsList');
+  if(!force&&list.querySelector('.agreement[open]'))return;
   try{
+    const request=++dealsRequest;
     const {deals=[]}=await api('/master/deals');
+    if(request!==dealsRequest||(!force&&list.querySelector('.agreement[open]')))return;
     const sig=JSON.stringify(deals);if(sig===state.dealsSig)return;state.dealsSig=sig;
     $('#dealsEmpty').hidden=deals.length>0;
-    $('#dealsList').innerHTML=deals.map(dealCard).join('');
-    $('#dealsList').querySelectorAll('[data-next]').forEach(b=>b.onclick=()=>moveStatus(b.dataset.id,b.dataset.next));
-    deals.forEach(d=>{const box=$('#dealsList').querySelector('[data-dph="'+d.id+'"]');if(box)photoTiles(box,d.photos);});
+    list.innerHTML=deals.map(dealCard).join('');
+    list.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>completeDeal(b));
+    list.querySelectorAll('[data-agreement]').forEach(form=>form.onsubmit=e=>submitAgreement(e,form));
+    deals.forEach(d=>{const box=list.querySelector('[data-dph="'+d.id+'"]');if(box)photoTiles(box,d.photos);});
   }catch(e){}
 }
-function tracker(status){
-  const idx=STEPS.findIndex(s=>s[0]===status);
-  return `<div class="tracker">${STEPS.map((s,i)=>`<div class="tstep ${i<idx?'done':(i===idx?'active':'')}"><div class="tdot">${i<idx?OK_SVG:(i+1)}</div><div class="tlbl">${s[1]}</div></div>`).join('')}</div>`;
+function agreementForm(d){
+  return `<details class="agreement">
+    <summary class="btn navy">Договорились</summary>
+    <form data-agreement="${d.id}">
+      <div class="field"><label for="visit-date-${d.id}">Дата выезда</label><input id="visit-date-${d.id}" class="inp" name="visit_date" type="date" required></div>
+      <div class="field"><label for="visit-time-${d.id}">Время по Якутску</label><input id="visit-time-${d.id}" class="inp" name="visit_time" type="time" required></div>
+      <div class="field"><label for="visit-price-${d.id}">Итоговая сумма, ₽</label><input id="visit-price-${d.id}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
+      <div class="formerr" role="alert" hidden></div>
+      <button class="btn primary" type="submit">Подтвердить договорённость</button>
+    </form>
+  </details>`;
+}
+async function submitAgreement(e,form){
+  e.preventDefault();
+  if(!form.reportValidity())return;
+  const fields=new FormData(form), button=form.querySelector('button'), error=form.querySelector('.formerr');
+  button.disabled=true;error.hidden=true;
+  try{
+    await jpost('/master/deals/'+form.dataset.agreement+'/status',{
+      status:'agreed',
+      visit_date:fields.get('visit_date'),
+      visit_time:fields.get('visit_time'),
+      price_rub:Number(fields.get('price_rub')),
+    });
+    await loadDeals(true);
+  }catch(e){error.textContent=e.message;error.hidden=false;}
+  finally{button.disabled=false;}
 }
 // Новый заказ (клиент выбрал мастера): надо позвонить клиенту и обсудить детали. Кнопка звонка — пока заказ не завершён.
 function callBlock(d){
@@ -384,13 +420,18 @@ function callBlock(d){
   return `<div class="callout" style="margin-top:12px"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><div>Позвоните клиенту${d.client_name?' ('+esc(d.client_name)+')':''} и обсудите детали. Если не договоритесь — клиент вернёт заявку в поиск.</div></div>`+btn;
 }
 function dealCard(d){
-  const idx=STEPS.findIndex(s=>s[0]===d.status);
-  const next=STEPS[idx+1];
-  const btn=(d.status!=='done'&&next)?`<button class="btn navy" data-id="${d.id}" data-next="${next[0]}" style="margin-top:12px">Отметить: ${next[1]}</button>`:'';
-  return `<div class="card ordcard"><div class="ordtop"><h3>${compose(d)}</h3><span class="budget">${fmt(d.agreed_price_rub||d.budget_rub||0)}</span></div>
+  const assigned=d.status==='assigned',done=d.status==='done';
+  const status=done?'Выполнено':assigned?'Мастер назначен':'Договорились';
+  return `<div class="card ordcard"><div class="ordtop"><h3>${compose(d)}</h3><span class="badge ${done?'b-done':'b-prog'}">${status}</span></div>
     <div class="metaline"><span>📍 <b>${esc(d.address||d.district||'')}</b></span><span>${esc(d.client_name||'')} · ${esc(d.client_phone?phoneFmt(d.client_phone):'телефон откроется')}</span></div>
+    <div class="metaline"><span>${assigned?'Цена отклика':'Сумма'}: <b>${fmt(d.agreed_price_rub||d.budget_rub||0)}</b></span>${d.scheduled_at?`<span>Выезд: <b>${visitFormat.format(new Date(d.scheduled_at))}</b></span>`:''}</div>
     ${callBlock(d)}
     ${(d.photos&&d.photos.length)?`<div class="eyebrow" style="margin-top:12px">Фото от клиента</div><div class="portfolio" data-dph="${d.id}"></div>`:''}
-    ${tracker(d.status)}${btn}</div>`;
+    ${assigned?agreementForm(d):done?'':`<button class="btn primary" data-done="${d.id}">Выполнено</button>`}</div>`;
 }
-async function moveStatus(id,next){try{await jpost('/master/deals/'+id+'/status',{status:next});loadDeals();}catch(e){alert(e.message);}}
+async function completeDeal(button){
+  button.disabled=true;
+  try{await jpost('/master/deals/'+button.dataset.done+'/status',{status:'done'});await loadDeals(true);}
+  catch(e){alert(e.message);}
+  finally{button.disabled=false;}
+}

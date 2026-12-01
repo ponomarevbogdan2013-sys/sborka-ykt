@@ -84,7 +84,8 @@ export default function registerAdminRoutes(app) {
     const r = await q(
       `SELECT o.id, o.created_at, o.name, o.phone, o.address, o.district, o.status, o.budget_rub, o.category,
               o.calc_low, o.calc_high, o.agreed_price_rub, o.commission_rub, o.partner_commission_rub, o.ref, o.photos,
-              o.preferred_date, o.preferred_time, o.comment, o.addons, o.expires_at,
+              o.preferred_date, o.preferred_time, o.scheduled_at, o.comment, o.addons, o.expires_at,
+              o.commission_due_at, o.commission_paid_at,
               o.assigned_master_id, am.name AS master_name, am.phone AS master_phone, o.items,
               ev.at AS last_at, ev.note AS last_note, ev.to_status AS last_status,
               COALESCE((
@@ -97,9 +98,45 @@ export default function registerAdminRoutes(app) {
          FROM orders o LEFT JOIN masters am ON am.id = o.assigned_master_id
          LEFT JOIN LATERAL (SELECT e.at, e.note, e.to_status FROM deal_events e
                              WHERE e.order_id = o.id ORDER BY e.at DESC, e.id DESC LIMIT 1) ev ON true
-        ORDER BY o.created_at DESC LIMIT 500`,
+        ORDER BY
+          CASE
+            WHEN o.status IN ('open','assigned','agreed','en_route','working')
+              OR (o.status = 'done' AND o.commission_due_at IS NOT NULL AND o.commission_rub > 0 AND o.commission_paid_at IS NULL)
+            THEN 0 ELSE 1
+          END,
+          o.created_at DESC LIMIT 500`,
     );
     return { orders: r.rows };
+  });
+
+  app.post("/api/admin/orders/:id/commission", { onRequest: app.basicAuth }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const paid = req.body?.paid;
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof paid !== "boolean")
+      return reply.code(400).send({ ok: false, error: "Укажите заявку и состояние оплаты" });
+
+    const r = await q(
+      `WITH changed AS (
+         UPDATE orders SET commission_paid_at = CASE WHEN $2 THEN now() END
+          WHERE id = $1 AND status = 'done' AND commission_due_at IS NOT NULL AND commission_rub > 0
+            AND (commission_paid_at IS NOT NULL) <> $2
+          RETURNING id, commission_paid_at
+       ), event AS (
+         INSERT INTO deal_events (order_id, actor_type, note)
+         SELECT id, 'admin', CASE WHEN $2 THEN 'Комиссия получена' ELSE 'Отметка об оплате снята' END FROM changed
+       )
+       SELECT * FROM changed`,
+      [id, paid],
+    );
+    if (r.rowCount) return { ok: true, commission_paid_at: r.rows[0].commission_paid_at };
+    const existing = (await q(
+      `SELECT commission_paid_at FROM orders
+        WHERE id = $1 AND status = 'done' AND commission_due_at IS NOT NULL AND commission_rub > 0`,
+      [id],
+    )).rows[0];
+    if (existing && Boolean(existing.commission_paid_at) === paid)
+      return { ok: true, commission_paid_at: existing.commission_paid_at };
+    return reply.code(409).send({ ok: false, error: "Для этой заявки отметка об оплате недоступна" });
   });
 
   // Дашборд владельца. Период: ?days=7|30|90|0 (0 = за всё время).

@@ -37,6 +37,18 @@
   .phrow a{display:block;width:88px;height:88px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--card2)}
   .phrow img{width:100%;height:100%;object-fit:cover;display:block}
 
+  .orders-board{display:grid;grid-template-columns:repeat(4,minmax(223px,1fr));align-items:start;gap:12px;overflow-x:auto;padding:2px 2px 12px;scroll-snap-type:x proximity}
+  .orders-lane{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:8px;min-width:0;scroll-snap-align:start}
+  .orders-lane h2{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 2px 8px;color:var(--navy);font-size:14px}
+  .orders-lane h2 span{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .order-ticket{margin:0 0 8px}
+  .order-ticket summary{cursor:pointer;min-height:44px;padding:10px 11px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+  .order-ticket summary .sub{font-weight:500}
+  .order-ticket .row{margin:0;padding:10px 11px}
+  .order-ticket .acts{margin:0;padding:0 10px 10px}
+  .order-ticket .row .acts{padding:0;margin-top:8px}
+  @media(max-width:600px){.orders-board{grid-template-columns:repeat(4,minmax(min(80vw,270px),1fr))}}
+
   /* ---- Дашборд: только токены app.css ---- */
   button.chip{font-family:inherit;min-height:44px}
   .kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 6px}
@@ -138,7 +150,7 @@ const KIND={
   all:()=>true,
   offer:e=>e.kind==='deal'&&/^отклик/.test(e.note||''),
   taken:e=>e.kind==='deal'&&e.to_status==='assigned',
-  status:e=>e.kind==='deal'&&['agreed','en_route','working','done'].includes(e.to_status),
+  status:e=>e.kind==='deal'&&(['agreed','en_route','working','done'].includes(e.to_status)||(e.actor_type==='admin'&&!e.to_status)),
   cancel:e=>e.kind==='deal'&&e.to_status==='cancelled',
   other:e=>e.kind==='master_new'||(e.kind==='deal'&&(/^отзыв/.test(e.note||'')||(['assigned','agreed'].includes(e.from_status)&&e.to_status==='open'))),
 };
@@ -154,7 +166,7 @@ function describe(e){
   if(e.actor_type==='client'&&e.to_status==='agreed')return{t:'Клиент подтвердил: договорились с мастером',s:`${ord} · ${cl}`};
   if(e.actor_type==='master'&&e.to_status)return{t:`${{agreed:'Договорился с клиентом',en_route:'Выехал',working:'Приступил к работе',done:'Завершил заказ'}[e.to_status]||e.to_status} — ${mst}`,s:`${ord} · ${cl}`};
   if(e.to_status==='cancelled')return{t:'Заявка отменена клиентом',s:`${ord} · ${cl}${e.note&&e.note!=='клиент отменил'?' · '+e.note:''}`};
-  if(e.actor_type==='admin')return{t:`Вы сменили статус: ${STATUS[e.to_status]||e.to_status}`,s:`${ord} · ${cl}`};
+  if(e.actor_type==='admin')return{t:e.to_status?`Вы сменили статус: ${STATUS[e.to_status]||e.to_status}`:note,s:`${ord} · ${cl}`};
   if(/^отзыв/.test(note))return{t:`Отзыв клиента о мастере ${e.assigned_master_name||''}: ${note.replace(/^отзыв\s*/,'')}`,s:`${ord} · ${cl}`};
   if(e.actor_type==='client'&&['assigned','agreed'].includes(e.from_status)&&e.to_status==='open')return{t:'Не договорились — заявка снова в поиске',s:`${ord} · ${cl} · ${note}`};
   if(e.to_status==='open')return{t:'Новая заявка',s:`${ord} · ${cl}${e.address?' · '+e.address:''}`};
@@ -183,19 +195,25 @@ async function journal(){
 }
 
 // ---------- Заказы и отклики ----------
-// Состояния для фильтра. «Висят» — заявка ещё ищет мастера; «В работе» — мастер выбран, заказ не закрыт.
-const GROUPS={
-  live:['Действующие',o=>['open','assigned','agreed','en_route','working'].includes(o.status)],
-  hang:['Висят',o=>o.status==='open'],
-  work:['В работе',o=>['assigned','agreed','en_route','working'].includes(o.status)],
-  done:['Выполнены',o=>o.status==='done'],
-  cancel:['Отменены',o=>['cancelled','expired'].includes(o.status)],
-  all:['Все',()=>true],
-};
-const OFFER_ST={active:'ждёт выбора',accepted:'выбран',rejected:'не выбран',declined:'не договорились',withdrawn:'отозван',expired:'истёк'};
+const inProgress=o=>['assigned','agreed','en_route','working'].includes(o.status);
+const inArchive=o=>['cancelled','expired','spam'].includes(o.status);
+const tracksCommission=o=>o.status==='done'&&o.commission_due_at&&o.commission_rub>0;
+const awaitsCommission=o=>tracksCommission(o)&&!o.commission_paid_at;
+const ORDER_LANES=[
+  ['Новые',o=>o.status==='open'],
+  ['В работе',inProgress],
+  ['К оплате комиссии',awaitsCommission],
+  ['Готово',o=>o.status==='done'&&!awaitsCommission(o)],
+];
+const dealStatus=o=>o.status==='open'?(o.offers.some(f=>f.status==='active')?'Есть отклики':'Ждёт откликов'):
+  o.status==='assigned'?'Ждёт договорённости':['en_route','working'].includes(o.status)?'Договорились':STATUS[o.status];
+ const OFFER_ST={active:'ждёт выбора',accepted:'выбран',rejected:'не выбран',declined:'не договорились',withdrawn:'отозван',expired:'истёк'};
 // Заказ целиком одной карточкой: клиент, что заказал, когда, фото, комментарий, мастер и деньги, все отклики.
-function orderCard(o,reload){
-  const sel=h('select',null,h('option',{value:''},'Сменить статус…'),Object.entries(STATUS).map(([k,l])=>h('option',{value:k},l)));
+function orderDetails(o,reload){
+  const manualStates=Object.entries(STATUS).filter(([key])=>key!==o.status&&
+    !['en_route','working'].includes(key)&&(key!=='agreed'||o.scheduled_at)&&(key!=='assigned'||o.assigned_master_id));
+  const sel=h('select',{'aria-label':'Сменить статус'},h('option',{value:''},'Сменить статус…'),
+    manualStates.map(([k,l])=>h('option',{value:k},l)));
   sel.onchange=async()=>{
     if(!sel.value)return;
     if(!confirm(`Заявка #${o.id}: поставить статус «${STATUS[sel.value]}»?\nМастеру и клиенту уведомление не уйдёт.`)){sel.value='';return;}
@@ -206,8 +224,9 @@ function orderCard(o,reload){
   const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
   const addons=(o.addons||[]).map(a=>a.nm).join(', ');
   const hanging=o.status==='open';
-  return h('div',{class:'card row'},
-    h('div',{class:'hd'},h('div',{class:'tt'},`#${o.id} · ${o.name||'клиент'} `,ph&&h('a',{class:'lnk',href:'tel:'+ph},ph)),h('span',{class:'badge '+(BADGE[o.status]||'b-bad')},STATUS[o.status]||o.status)),
+  return h('div',{class:'row'},
+    h('div',{class:'hd'},h('div',{class:'tt'},o.name||'клиент',' ',ph&&h('a',{class:'lnk',href:'tel:'+ph},ph))),
+    o.scheduled_at&&h('div',{class:'sub'},'Выезд: ',h('b',null,fmt(o.scheduled_at))),
     h('div',{class:'sub'},h('b',null,catName(o.category)),` · создана ${fmt(o.created_at)}`,hanging&&` · висит ${dur((Date.now()-new Date(o.created_at))/60000)}`,when&&` · клиенту удобно: ${when}`),
     h('div',{class:'sub'},'Адрес: ',o.address||'—',o.district&&` (${o.district})`),
     h('div',{class:'sub'},'Заказ: ',h('b',null,items||'—'),addons&&` · допы: ${addons}`),
@@ -223,32 +242,62 @@ function orderCard(o,reload){
     o.last_at&&h('div',{class:'sub'},`Последнее событие ${fmt(o.last_at)}`,o.last_note?`: ${o.last_note}`:o.last_status?`: ${STATUS[o.last_status]||o.last_status}`:''),
     h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),sel));
 }
+async function markCommission(o,paid,button){
+  const message=paid?`Подтвердить получение ${rub(o.commission_rub)} по заявке #${o.id}?`:`Снять отметку об оплате по заявке #${o.id}?`;
+  if(!confirm(message))return;
+  button.disabled=true;err('');
+  try{
+    await api('/api/admin/orders/'+o.id+'/commission',{method:'POST',body:JSON.stringify({paid})});
+    await orders();
+  }catch(e){err(e.message);button.disabled=false;}
+}
+function orderTicket(o){
+  const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
+  const waiting=awaitsCommission(o);
+  const payment=tracksCommission(o)&&h('div',{class:'acts'},
+    h('button',{type:'button',class:'btn '+(waiting?'primary':'ghost'),onclick:e=>markCommission(o,waiting,e.currentTarget)},
+      waiting?'Комиссия получена':'Снять отметку об оплате'));
+  const paymentLabel=waiting?'К оплате '+rub(o.commission_rub):
+    o.commission_paid_at?'Комиссия получена '+fmt(o.commission_paid_at):
+    o.status==='done'&&!o.commission_due_at?'Оплата ранее не отслеживалась':null;
+  return h('article',{class:'card order-ticket'},
+    h('details',null,
+      h('summary',null,`#${o.id} · ${items||catName(o.category)}`,
+        h('div',{class:'sub'},h('span',{class:'badge '+(BADGE[o.status]||'b-bad')},dealStatus(o)||o.status)),
+        h('div',{class:'sub'},[o.name,o.master_name,catName(o.category)].filter(Boolean).join(' · ')),
+        h('div',{class:'sub'},o.scheduled_at?'Выезд '+fmt(o.scheduled_at):fmt(o.created_at)),
+        paymentLabel&&h('div',{class:'sum'},paymentLabel)),
+      orderDetails(o,orders)),
+    payment);
+}
 async function orders(){
   const {orders:all}=await api('/api/admin/orders-full');
-  const cf=state.cat||'all', sf=GROUPS[state.os]?state.os:'live', ord=state.oord||'new';
-  const inCat=cf==='all'?all:all.filter(o=>o.category===cf);
+  const cf=state.cat||'all', archive=Boolean(state.ordersArchive), ord=state.oord||'new';
+  const base=all.filter(o=>inArchive(o)===archive);
   const t=o=>new Date(o.created_at).getTime();
-  const list=inCat.filter(GROUPS[sf][1]).sort((a,b)=>{
-    // в «Действующих» сначала те, что в работе у мастера, потом ещё ищущие мастера
-    if(sf==='live'){const x=a.status==='open'?1:0,y=b.status==='open'?1:0;if(x!==y)return x-y;}
-    return ord==='new'?t(b)-t(a):t(a)-t(b);
-  });
-  const cnt=c=>all.filter(o=>o.category===c).length;
-  const hint={live:'Сначала — те, что в работе у мастера; ниже — ещё ищут мастера.',hang:'Заявки без выбранного мастера: ждут откликов или выбора клиента.',
-    work:'Мастер выбран, заказ ещё не закрыт.',cancel:'Отменённые клиентом и истёкшие без сделки.'}[sf];
+  const list=base.filter(o=>cf==='all'||o.category===cf)
+    .sort((a,b)=>ord==='new'?t(b)-t(a):t(a)-t(b));
+  const priorScroll=view.querySelector('.orders-board')?.scrollLeft||0;
+  const board=h('div',{class:'orders-board',tabindex:'0','aria-label':'Доска заказов'},
+    ORDER_LANES.map(([title,matches])=>{
+      const cards=list.filter(matches);
+      return h('section',{class:'orders-lane'},
+        h('h2',null,title,h('span',null,cards.length)),
+        cards.length?cards.map(orderTicket):h('div',{class:'empty'},'Нет заявок'));
+    }));
+  const count=fn=>all.filter(fn).length;
   show(
-    h('div',{class:'chips'},Object.entries(GROUPS).map(([k,[l,fn]])=>
-      h('button',{type:'button',class:'chip'+(sf===k?' on':''),onclick:()=>{state.os=k;orders();}},`${l} (${inCat.filter(fn).length})`))),
-    h('div',{class:'chips'},[['all','Все категории'],...Object.keys(CAT).map(c=>[c,catName(c)+' ('+cnt(c)+')'])].map(([k,l])=>
+    h('div',{class:'chips'},
+      h('button',{type:'button',class:'chip'+(!archive?' on':''),onclick:()=>{state.ordersArchive=false;orders();}},`Доска (${count(o=>!inArchive(o))})`),
+      h('button',{type:'button',class:'chip'+(archive?' on':''),onclick:()=>{state.ordersArchive=true;orders();}},`Архив (${count(inArchive)})`)),
+    h('div',{class:'chips'},[['all','Все категории'],...Object.keys(CAT).map(c=>[c,catName(c)])].map(([k,l])=>
       h('button',{type:'button',class:'chip'+(cf===k?' on':''),onclick:()=>{state.cat=k;orders();}},l))),
-    h('div',{class:'tools'},
-      [['new','Сначала новые'],['old','Сначала старые (дольше висят)']].map(([k,l])=>
-        h('button',{type:'button',class:'chip'+(ord===k?' on':''),onclick:()=>{state.oord=k;orders();}},l)),
-      h('button',{class:'btn ghost',style:'width:auto;margin:0',onclick:orders},'Обновить')),
-    hint&&h('div',{class:'okline',style:'padding:2px 0 8px'},hint),
-    list.length?list.map(o=>orderCard(o,orders)):h('div',{class:'empty'},'Заказов с таким состоянием нет'));
+    h('div',{class:'tools'},[['new','Сначала новые'],['old','Сначала старые']].map(([k,l])=>
+      h('button',{type:'button',class:'chip'+(ord===k?' on':''),onclick:()=>{state.oord=k;orders();}},l)),
+      h('button',{class:'btn ghost',style:'width:auto;margin:0;min-height:44px',onclick:orders},'Обновить')),
+    archive?(list.length?list.map(orderTicket):h('div',{class:'empty'},'Архив пуст')):board);
+  if(!archive)board.scrollLeft=priorScroll;
 }
-
 // ---------- Мастера ----------
 // Карточка со ссылкой-приглашением: ссылка, QR-код (PNG с сервера), «Отправить…»/«Скачать QR»,
 // готовый текст сообщения. Ссылки строятся от адреса сайта, который отдаёт сервер (PUBLIC_BASE_URL).
@@ -461,7 +510,7 @@ async function partners(){
 // ---------- Уведомления ----------
 async function notif(){
   const {notifications}=await api('/api/admin/notifications');
-  const NAME={lead_new:'Новая заявка',lead_photos:'Фото к заявке',master_registered:'Новый мастер',offer_new:'Новый отклик',offer_withdrawn:'Отклик отозван',order_taken:'Заказ взят',order_cancelled:'Отмена заявки',review_new:'Отзыв',deal_en_route:'Мастер выехал',deal_working:'Мастер работает',deal_done:'Заказ выполнен',offer_received:'Клиенту: новый отклик',order_assigned:'Мастеру: вас выбрали',order_new:'Мастерам: новая заявка',order_reopened:'Мастеру: заявка вернулась в поиск',order_agreed:'Мастеру: клиент подтвердил «договорились»',deal_agreed:'Договорились (вам в Telegram)',deal_returned:'Не договорились — заявка в поиске'};
+  const NAME={lead_new:'Новая заявка',lead_photos:'Фото к заявке',master_registered:'Новый мастер',offer_new:'Новый отклик',offer_withdrawn:'Отклик отозван',order_taken:'Заказ взят',order_cancelled:'Отмена заявки',review_new:'Отзыв',deal_en_route:'Мастер выехал',deal_working:'Мастер работает',deal_done:'Заказ выполнен',offer_received:'Клиенту: новый отклик',order_assigned:'Мастеру: вас выбрали',order_new:'Мастерам: новая заявка',order_reopened:'Мастеру: заявка вернулась в поиск',order_agreement_reminder:'Мастеру: заполнить условия договорённости',order_agreed:'Мастеру: клиент подтвердил «договорились»',deal_agreed:'Договорились (вам в Telegram)',deal_returned:'Не договорились — заявка в поиске'};
   show(h('div',{class:'tools'},h('button',{class:'btn ghost',style:'width:auto;margin:0',onclick:notif},'Обновить')),
     h('p',{class:'sub'},'Что бот отправлял вам в Telegram и пушами клиентам и мастерам. «Ошибка» — сообщение не дошло.'),
     notifications.length?notifications.map(n=>h('div',{class:'card row'},

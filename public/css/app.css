@@ -125,6 +125,9 @@ p.lead{margin:0 0 15px;color:var(--muted);font-size:13.5px;line-height:1.5}
 .btn.ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
 .btn.outline{background:transparent;color:var(--navy2);border:2px solid var(--navy2)}
 .btn:active{transform:translateY(1px)}
+.agreement .btn{min-height:44px}
+.agreement summary{list-style:none;text-align:center}
+.agreement summary::-webkit-details-marker{display:none}
 
 .field{margin-bottom:13px}
 .field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:0 2px 6px;letter-spacing:.2px}

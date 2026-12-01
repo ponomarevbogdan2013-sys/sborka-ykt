@@ -21,6 +21,7 @@ import { q } from "./db.js";
 import { notify } from "./notify.js";
 import { normPhone, clean, isTestName } from "./util.js";
 import { categoryLabel } from "./pricing.js";
+import { AGREEMENT_REMINDER, agreementReminderText, agreementStillPending } from "./order_agreement.js";
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), "messenger_page.html");
 
@@ -199,6 +200,12 @@ async function processMasterRow(n) {
       o.budget_rub ? `бюджет ~${rub(o.budget_rub)} ₽` : "",
     ].filter(Boolean).join(", ") || "подробности в ленте";
     text = fill(MASTER_NEW, { name: firstName(m.name), id: o.id, cat: categoryLabel(o.category), what });
+  } else if (n.template === AGREEMENT_REMINDER) {
+    if (!(await agreementStillPending(n))) {
+      await setRow(n.id, "skipped", { error: "условия уже заполнены или заявка изменилась" });
+      return false;
+    }
+    text = fill("{name}, " + agreementReminderText(o.id), { name: firstName(m.name) });
   } else if (n.template === "order_assigned") {
     if (Number(o.assigned_master_id) !== Number(m.id) || o.status !== "assigned") {
       await setRow(n.id, "skipped", { error: "заявка уже не за этим мастером" });
@@ -216,6 +223,7 @@ async function processMasterRow(n) {
   const d = await deliver({
     phone: normPhone(m.phone), text,
     ctx: `мастеру ${m.name} · заявка #${o.id}`,
+    only: n.template === AGREEMENT_REMINDER ? "whatsapp" : null,
     noOwner: n.template === "order_new",
   });
   await setRow(n.id, d.ok ? "sent" : "failed", {

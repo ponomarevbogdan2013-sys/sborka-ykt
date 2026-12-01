@@ -31,7 +31,7 @@ export default function registerClientRoutes(app) {
     const orders = (await q(
       `SELECT id, status, items, district, address, category,
               to_char(preferred_date,'YYYY-MM-DD') AS preferred_date, preferred_time,
-              budget_rub, photos, assigned_master_id, agreed_price_rub
+              budget_rub, photos, assigned_master_id, agreed_price_rub, scheduled_at
          FROM orders WHERE client_id = $1 ORDER BY created_at DESC`,
       [c.id],
     )).rows;
@@ -88,6 +88,7 @@ export default function registerClientRoutes(app) {
           address: o.address,
           preferred_date: o.preferred_date,
           preferred_time: o.preferred_time,
+          scheduled_at: o.scheduled_at,
           budget_rub: o.budget_rub,
           photos: Array.isArray(o.photos) ? o.photos : [],
           offers: offersByOrder[o.id] || [],
@@ -188,19 +189,23 @@ export default function registerClientRoutes(app) {
 
     const agreed = off.price_rub;
     const commission = Math.round((agreed * Number(off.commission_pct)) / 100);
-    let partnerCommission = null;
-    if (off.ref) {
-      const p = (await q(`SELECT commission_pct FROM partners WHERE code = $1 AND active`, [off.ref])).rows[0];
-      if (p) partnerCommission = Math.round((agreed * Number(p.commission_pct)) / 100);
-    }
+    const partner = off.ref
+      ? (await q(`SELECT commission_pct FROM partners WHERE code = $1 AND active`, [off.ref])).rows[0]
+      : null;
+    const partnerPct = partner?.commission_pct ?? null;
+    const partnerCommission = partnerPct == null ? null : Math.round((agreed * Number(partnerPct)) / 100);
 
-    await q(
+    const assigned = await q(
       `UPDATE orders SET status = 'assigned', assigned_master_id = $2, chosen_offer_id = $3,
               agreed_price_rub = $4, commission_rub = $5, partner_commission_rub = $6,
-              contact_revealed_at = now()
-        WHERE id = $1`,
-      [off.order_id, off.master_id, off.id, agreed, commission, partnerCommission],
+              platform_pct_at_choice = $7, partner_pct_at_choice = $8,
+              contact_revealed_at = now(), scheduled_at = NULL, agreement_reminder_at = NULL,
+              completed_at = NULL, commission_due_at = NULL, commission_paid_at = NULL
+        WHERE id = $1 AND status = 'open'`,
+      [off.order_id, off.master_id, off.id, agreed, commission, partnerCommission, off.commission_pct, partnerPct],
     );
+    if (!assigned.rowCount)
+      return reply.code(409).send({ ok: false, error: "заявка уже не в поиске мастера" });
     await q(`UPDATE offers SET status = 'accepted' WHERE id = $1`, [off.id]);
     await q(`UPDATE offers SET status = 'rejected' WHERE order_id = $1 AND id <> $2 AND status = 'active'`,
       [off.order_id, off.id]);
@@ -233,52 +238,18 @@ export default function registerClientRoutes(app) {
     return { ok: true };
   });
 
-  // ---------- договорились с мастером (созвонились): шаг «Договорились» ----------
-  // Переход assigned → agreed. Условие в самом UPDATE делает его атомарным: если мастер или клиент
-  // уже нажали, повтор безвреден (ok), если заявку успели вернуть/отменить — 409.
+  // Старые страницы клиента могут вызывать этот маршрут до обновления.
   app.post("/api/z/:token/agree", async (req, reply) => {
     const c = await clientByToken(req.params.token);
-    if (!c) return reply.code(404).send({ ok: false, error: "not found" });
-    const orderId = toInt((req.body || {}).order_id);
+    if (!c) return reply.code(404).send({ ok: false, error: "заявка не найдена" });
+    const orderId = toInt(req.body?.order_id);
     if (!orderId) return reply.code(400).send({ ok: false, error: "нет заявки" });
-
-    const u = await q(
-      `UPDATE orders SET status = 'agreed'
-        WHERE id = $1 AND client_id = $2 AND status = 'assigned'
-        RETURNING id, assigned_master_id, agreed_price_rub`,
-      [orderId, c.id],
-    );
-    if (!u.rowCount) {
-      const o = (await q(`SELECT status FROM orders WHERE id = $1 AND client_id = $2`, [orderId, c.id])).rows[0];
-      if (!o) return reply.code(404).send({ ok: false, error: "заявка не найдена" });
-      if (o.status === "agreed") return { ok: true, already: true };   // уже отмечено (мастером или вторым нажатием)
-      return reply.code(409).send({ ok: false, error: "Сейчас нельзя отметить «Договорились» — обновите страницу" });
-    }
-    const row = u.rows[0];
-    await q(
-      `INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status, note)
-       VALUES ($1,'client',$2,'assigned','agreed','клиент подтвердил: договорились с мастером')`,
-      [row.id, c.id],
-    );
-    if (row.assigned_master_id) {
-      await q(
-        `INSERT INTO notifications (channel, recipient_type, recipient_id, template, payload)
-         VALUES ('push','master',$1,'order_agreed',jsonb_build_object('order_id',$2::bigint))`,
-        [row.assigned_master_id, row.id],
-      ).catch((e) => app.log.error("notifications (order_agreed): " + e.message));
-    }
-    (async () => {
-      const [oc, mc] = await Promise.all([orderCtx(row.id), row.assigned_master_id ? masterCtx(row.assigned_master_id) : null]);
-      ownerEvent("deal_agreed",
-        `🤝 <b>Договорились</b> (подтвердил клиент)\n${mc ? "Мастер: " + masterLine(mc) + "\n" : ""}${orderLine(oc)}` +
-        `\nСумма: ${rub(row.agreed_price_rub)}`,
-        { order_id: row.id, master_id: row.assigned_master_id || null });
-    })().catch(() => {});
-    return { ok: true };
+    const o = (await q(`SELECT status FROM orders WHERE id = $1 AND client_id = $2`, [orderId, c.id])).rows[0];
+    if (!o) return reply.code(404).send({ ok: false, error: "заявка не найдена" });
+    if (["agreed", "en_route", "working", "done"].includes(o.status)) return { ok: true, already: true };
+    return reply.code(409).send({ ok: false, error: "Мастер подтвердит договорённость и укажет дату, время и итоговую стоимость." });
   });
-
-  // ---------- не договорились с мастером: вернуть заявку в поиск ----------
-  // Только пока мастер не выехал (assigned или agreed). Заявка снова открыта для откликов;
+  // Возврат в поиск доступен в assigned или agreed. Заявка снова открыта для откликов;
   // выбранный мастер исключается (его отклик → 'declined'), ВСЕ остальные отклики, отклонённые при
   // выборе ('rejected'), возвращаются в 'active' — клиент сразу видит их и выбирает другого.
   // Цена и комиссии сбрасываются (фиксируются заново при новом выборе). Одна транзакция.
@@ -309,7 +280,9 @@ export default function registerClientRoutes(app) {
       await db.query(
         `UPDATE orders SET status = 'open', assigned_master_id = NULL, chosen_offer_id = NULL,
                 agreed_price_rub = NULL, commission_rub = NULL, partner_commission_rub = NULL,
-                contact_revealed_at = NULL
+                contact_revealed_at = NULL, scheduled_at = NULL, agreement_reminder_at = NULL,
+                platform_pct_at_choice = NULL, partner_pct_at_choice = NULL,
+                completed_at = NULL, commission_due_at = NULL, commission_paid_at = NULL
           WHERE id = $1`,
         [cur.id],
       );

@@ -99,7 +99,7 @@ async function mePayload(id, req) {
   };
 }
 
-const STEPS = ["assigned", "agreed", "en_route", "working", "done"];
+const COMPLETABLE = ["agreed", "en_route", "working"];
 const itemsShort = (arr) => (Array.isArray(arr) ? arr.map((i) => ({ nm: i.nm, qty: i.qty, unit: i.unit || null })) : []);
 const addonsShort = (arr) => (Array.isArray(arr) ? arr.map((a) => ({ nm: a.nm })) : []);
 // Фото заявки лежат в закрытой папке uploads (под админским паролем). Мастеру отдаём не путь к файлу,
@@ -648,7 +648,7 @@ export default function registerMasterRoutes(app) {
   app.get("/api/master/deals", { preHandler: requireMaster }, async (req) => {
     const r = await q(
       `SELECT id, status, agreed_price_rub, budget_rub, items, address, district, category,
-              name AS client_name, phone AS client_phone,
+              name AS client_name, phone AS client_phone, scheduled_at,
               COALESCE(jsonb_array_length(photos), 0) AS photos_count
          FROM orders
         WHERE assigned_master_id = $1 AND status IN ('assigned','agreed','en_route','working','done')
@@ -667,33 +667,69 @@ export default function registerMasterRoutes(app) {
   app.post("/api/master/deals/:id/status", { preHandler: requireMaster }, async (req, reply) => {
     const oid = Number(req.params.id);
     const want = clean(req.body?.status, 20);
-    if (!Number.isInteger(oid) || !STEPS.includes(want) || want === "assigned")
-      return reply.code(400).send({ ok: false, error: "status: agreed|en_route|working|done" });
+    if (!Number.isSafeInteger(oid) || oid <= 0 || !["agreed", "done"].includes(want))
+      return reply.code(400).send({ ok: false, error: "Выберите «Договорились» или «Выполнено»" });
 
+    const masterId = req.user.userId;
     const o = (await q(`SELECT status, assigned_master_id FROM orders WHERE id = $1`, [oid])).rows[0];
-    if (!o) return reply.code(404).send({ ok: false });
-    if (Number(o.assigned_master_id) !== req.user.userId)
+    if (!o) return reply.code(404).send({ ok: false, error: "заявка не найдена" });
+    if (Number(o.assigned_master_id) !== masterId)
       return reply.code(403).send({ ok: false, error: "не ваш заказ" });
-    if (STEPS.indexOf(want) !== STEPS.indexOf(o.status) + 1)
-      return reply.code(409).send({ ok: false, error: `недопустимый переход ${o.status} → ${want}` });
+    if (o.status === want) return { ok: true, status: want };
+    if (want === "agreed" ? o.status !== "assigned" : !COMPLETABLE.includes(o.status))
+      return reply.code(409).send({ ok: false, error: "Сначала укажите условия договорённости" });
 
-    // Условие в самом UPDATE (мастер и прежний статус): если клиент только что вернул заявку в поиск
-    // (/api/z/:token/reopen), запись не пройдёт и заказ не «оживёт» без мастера.
+    let scheduledAt = null;
+    let price = null;
+    let note = null;
+    if (want === "agreed") {
+      const { visit_date: date, visit_time: time, price_rub: amount } = req.body;
+      const day = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00Z") : null;
+      if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date || date.startsWith("0000")
+          || typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+        return reply.code(400).send({ ok: false, error: "Укажите дату и время выезда" });
+      if (!Number.isSafeInteger(amount) || amount < 300 || amount > 9_999_999)
+        return reply.code(400).send({ ok: false, error: "Укажите итоговую сумму от 300 до 9 999 999 ₽" });
+
+      scheduledAt = (await q(`SELECT ($1::date + $2::time) AT TIME ZONE 'Asia/Yakutsk' AS at`,[date,time])).rows[0].at;
+      if (scheduledAt.getTime() < Math.floor(Date.now()/60_000)*60_000)
+        return reply.code(400).send({ ok: false, error: "Укажите время выезда, которое ещё не прошло" });
+      price = amount;
+      note = `Выезд ${date} ${time}, итоговая сумма ${amount} ₽`;
+    }
+
     const upd = await q(
-      `UPDATE orders SET status = $1, completed_at = CASE WHEN $1 = 'done' THEN now() ELSE completed_at END
-        WHERE id = $2 AND assigned_master_id = $3 AND status = $4`,
-      [want, oid, req.user.userId, o.status],
+      `WITH changed AS (
+         UPDATE orders SET status = $3,
+           scheduled_at = COALESCE($4::timestamptz, scheduled_at),
+           agreed_price_rub = COALESCE($5::int, agreed_price_rub),
+           commission_rub = CASE WHEN $5 IS NULL OR $5 = agreed_price_rub THEN commission_rub
+             ELSE ROUND($5 * COALESCE(platform_pct_at_choice / 100,
+                        commission_rub::numeric / NULLIF(agreed_price_rub, 0)))::int END,
+           partner_commission_rub = CASE WHEN $5 IS NULL OR $5 = agreed_price_rub THEN partner_commission_rub
+             ELSE ROUND($5 * COALESCE(partner_pct_at_choice / 100,
+                        partner_commission_rub::numeric / NULLIF(agreed_price_rub, 0)))::int END,
+           completed_at = CASE WHEN $3 = 'done' THEN now() ELSE completed_at END,
+           commission_due_at = CASE WHEN $3 = 'done' THEN COALESCE(commission_due_at, now()) ELSE commission_due_at END
+         WHERE id = $1 AND assigned_master_id = $2 AND status = $6
+         RETURNING id
+       ), event AS (
+         INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status, note)
+         SELECT id, 'master', $2, $6, $3, $7 FROM changed
+       ), tally AS (
+         UPDATE masters SET orders_done = orders_done + 1
+          WHERE id = $2 AND $3 = 'done' AND EXISTS (SELECT 1 FROM changed)
+       )
+       SELECT id FROM changed`,
+      [oid, masterId, want, scheduledAt, price, o.status, note],
     );
     if (!upd.rowCount) return reply.code(409).send({ ok: false, error: "заказ уже изменён — обновите страницу" });
-    await q(`INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status) VALUES ($1,'master',$2,$3,$4)`,
-      [oid, req.user.userId, o.status, want]);
-    if (want === "done")
-      await q(`UPDATE masters SET orders_done = orders_done + 1 WHERE id = $1`, [req.user.userId]);
     (async () => {
       const [oc, mc] = await Promise.all([orderCtx(oid), masterCtx(req.user.userId)]);
-      const title = { agreed: "🤝 Договорились с клиентом", en_route: "🚗 Мастер выехал", working: "🔧 Мастер приступил к работе", done: "🏁 Заказ выполнен" }[want];
+      const title = want === "agreed" ? "🤝 Договорились с клиентом" : "🏁 Заказ выполнен";
       ownerEvent("deal_" + want,
         `<b>${title}</b>\nМастер: ${masterLine(mc)}\n${orderLine(oc)}` +
+        (note ? "\n" + esc(note) : "") +
         (oc && oc.agreed_price_rub ? `\nСумма: ${rub(oc.agreed_price_rub)}, комиссия платформы: ${rub(oc.commission_rub)}` : ""),
         { order_id: oid, master_id: req.user.userId, status: want });
     })().catch(() => {});
