@@ -39,8 +39,6 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
     var phone = ($("f_phone") && $("f_phone").value || "").trim();
     if (name.length < 2) return showErr("Напишите, как к вам обращаться");
     if (!normalizeOrderPhone(phone)) return showErr(ORDER_PHONE_ERROR);
-    var time = $("f_time");
-    if (time && !time.checkValidity()) return showErr("Введите время в формате ЧЧ:ММ, например 14:30");
 
     var order = (typeof window.getCalcState === "function")
       ? window.getCalcState()
@@ -52,7 +50,7 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
     fd.append("address", ($("f_address") && $("f_address").value || "").trim());
     fd.append("district", ($("f_district") && $("f_district").value) || "");
     fd.append("date", ($("f_date") && $("f_date").value) || "");
-    fd.append("time", time ? time.value : "");
+    fd.append("time", ($("f_time") && $("f_time").value) || "");
     fd.append("budget", digits($("budgetInp") && $("budgetInp").value));
     fd.append("comment", ($("f_comment") && $("f_comment").value || "").trim());
     fd.append("order", JSON.stringify(order));

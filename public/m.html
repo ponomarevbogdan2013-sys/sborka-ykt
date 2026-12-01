@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Дом Мастеров — кабинет мастера</title>
-<link rel="stylesheet" href="css/app.css?v=20261201h">
+<link rel="stylesheet" href="css/app.css?v=20261201i">
 <link rel="manifest" href="/manifest-m.json">
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -79,8 +79,14 @@
           <div class="field"><label>Ваша цена, ₽</label><input class="inp" id="o_price" inputmode="numeric" placeholder="15 000"></div>
           <div class="field"><label id="offerWhenLabel">Когда можете приехать</label>
             <div class="date-time-fields" role="group" aria-labelledby="offerWhenLabel">
-              <input class="inp" id="o_date" type="date" aria-label="Дата выезда">
-              <input class="inp" id="o_time" type="text" data-clock inputmode="numeric" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="Время, ЧЧ:ММ" aria-label="Время выезда" autocomplete="off">
+              <div>
+                <label for="o_date">Дата выезда</label>
+                <div class="inp date-time-input"><input id="o_date" type="date"></div>
+              </div>
+              <div>
+                <label for="o_time">Время выезда</label>
+                <div class="inp date-time-input"><input id="o_time" type="time"></div>
+              </div>
             </div>
           </div>
           <div class="field"><label>Комментарий (необязательно)</label><input class="inp" id="o_note" placeholder="свой инструмент · за 2 часа · + вывоз старой"></div>
@@ -173,8 +179,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/time-input.js?v=20261201a"></script>
-<script src="js/m.js?v=20261201f"></script>
+<script src="js/m.js?v=20261201g"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>
