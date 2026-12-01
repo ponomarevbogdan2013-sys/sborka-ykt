@@ -12,6 +12,7 @@ import {
 
 const RL_LOGIN = { config: { rateLimit: { max: 10, timeWindow: "5 minutes" } } };
 const TIERS = ["base", "silver", "gold"];
+export const QR_VISIT_COOKIE = "partner_qr";
 const DEMO_CODE = "demo"; // демо-кабинет: вход по ссылке ?ref=demo, вывод отключён (tools/demo_seed.mjs)
 
 // Публичный адрес сайта: из PUBLIC_BASE_URL или по заголовкам запроса (trustProxy включён).
@@ -191,19 +192,24 @@ export default function registerPartnerRoutes(app) {
     // быть и не сканированием QR, но если по нему оформят заказ, комиссия партнёру должна уйти.
     if (!hasCookie) reply.setCookie("ref", ref, cookieOpts);
     const ip = req.ip || null;
-    const row = (viaQr) => [
+    const row = [
       ref, ip, ua.slice(0, 300) || null,
       // код из адреса в журнал не пишем
       String(req.raw?.url || req.url || "").replace(/([?&]qr=)[^&]*/, "$1*").slice(0, 200),
-      viaQr,
     ];
-    const INS = `INSERT INTO partner_clicks (partner_code, ip, user_agent, landing_path, via_qr) VALUES ($1,$2,$3,$4,$5)`;
-    // Сканирование QR: в адресе код, которого нет ни в печатном тексте, ни публично, — подделать
-    // его бот не может, поэтому эвристики (устройство, IP) не нужны. Один раз на браузер (cookie qrs).
+    const INS = `INSERT INTO partner_clicks (partner_code, ip, user_agent, landing_path, via_qr, qr_visit_token)
+                 VALUES ($1,$2,$3,$4,$5,$6)`;
+    // Валидный код из QR считаем один раз на браузер (cookie qrs).
     if (qr && p.qr_token && qr === p.qr_token) {
       if (req.cookies?.qrs === ref) return;
-      reply.setCookie("qrs", ref, cookieOpts);
-      q(INS, row(true)).catch(() => {});
+      const visitToken = newToken();
+      try {
+        await q(INS, [...row, true, visitToken]);
+        reply.setCookie("qrs", ref, cookieOpts);
+        reply.setCookie(QR_VISIT_COOKIE, visitToken, { ...cookieOpts, httpOnly: true });
+      } catch (error) {
+        req.log.warn({ code: error.code }, "не удалось учесть скан партнёрского QR");
+      }
       return;
     }
     if (hasCookie) return;
@@ -219,7 +225,7 @@ export default function registerPartnerRoutes(app) {
         );
         if (dup.rowCount) return;
       }
-      await q(INS, row(false));
+      await q(INS, [...row, false, null]);
     })().catch(() => {});
   });
 

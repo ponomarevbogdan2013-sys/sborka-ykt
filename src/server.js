@@ -18,7 +18,7 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "../public/js/order-phone
 import { readSession } from "./auth.js";
 import registerMasterRoutes from "./routes_master.js";
 import registerClientRoutes from "./routes_client.js";
-import registerPartnerRoutes from "./routes_partner.js";
+import registerPartnerRoutes, { QR_VISIT_COOKIE } from "./routes_partner.js";
 import registerAdminRoutes from "./routes_admin.js";
 import registerMessengerRoutes, { enqueueNewOrderMasters } from "./messenger.js";
 import { sendToSubscriber, pushReady } from "./push.js";
@@ -301,20 +301,23 @@ async function createOrder(req, reply) {
     [nphone, name, newToken(), refValid],
   );
   const client = cli.rows[0];
+  const visitCookie = req.cookies?.[QR_VISIT_COOKIE] || "";
+  const qrVisitToken = /^[0-9a-f]{48}$/.test(visitCookie) ? visitCookie : null;
 
   const ins = await q(
     `INSERT INTO orders
        (client_id, name, phone, address, district, preferred_date, preferred_time,
         budget_rub, comment, items, addons, photos, calc_low, calc_high, client_total,
-        ref, source, user_agent, ip, status, category)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,'open',$20)
+        ref, source, user_agent, ip, status, category, partner_qr_click_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,'open',$20,
+       (SELECT id FROM partner_clicks WHERE qr_visit_token = $21 AND partner_code = $16 AND via_qr))
      RETURNING *`,
     [
       client.id, name, phone, address, district, preferred_date, preferred_time,
       budget_rub, comment,
       JSON.stringify(est.itemsResolved), JSON.stringify(est.addonsResolved),
       JSON.stringify(photos), est.low, est.high, client_total,
-      refValid, source, clean(req.headers["user-agent"], 300) || null, req.ip || null, category,
+      refValid, source, clean(req.headers["user-agent"], 300) || null, req.ip || null, category, qrVisitToken,
     ],
   );
   const row = ins.rows[0];

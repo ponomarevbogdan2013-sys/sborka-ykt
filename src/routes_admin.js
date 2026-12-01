@@ -193,16 +193,41 @@ export default function registerAdminRoutes(app) {
       [per.start],
     )).rows[0];
 
-    // заявок по дням (график: не больше последних 90 суток)
-    const chartDays = Math.min(per.days, 90);
+    // Дата конверсии — день скана. Один скан учитывается один раз, даже если с него создано несколько заявок.
+    const qrRows = (await q(
+      `SELECT to_char(c.at AT TIME ZONE $2, 'YYYY-MM-DD') AS day,
+              count(*)::int AS scans,
+              count(c.qr_visit_token)::int AS tracked,
+              count(*) FILTER (WHERE c.qr_visit_token IS NOT NULL AND EXISTS (
+                SELECT 1 FROM orders o WHERE o.partner_qr_click_id = c.id AND ${REAL}
+              ))::int AS converted
+         FROM partner_clicks c
+        WHERE c.via_qr AND c.at >= $1
+        GROUP BY 1 ORDER BY 1`,
+      [days ? per.start : statsFrom, TZ],
+    )).rows;
+    const qrByDay = new Map(qrRows.map(({ day, ...counts }) => [day, counts]));
+    const partnerQr = { scans: 0, tracked: 0, converted: 0 };
+    for (const row of qrRows) {
+      partnerQr.scans += row.scans;
+      partnerQr.tracked += row.tracked;
+      partnerQr.converted += row.converted;
+    }
+
+    // Графики показывают не больше 90 последних суток, включая дни со сканами без заявок.
     const perDay = (await q(
-      `SELECT to_char(d, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS n
-         FROM generate_series(((now() AT TIME ZONE $2)::date - ($1::int - 1)), (now() AT TIME ZONE $2)::date, interval '1 day') d
+      `WITH calendar AS (SELECT (now() AT TIME ZONE $2)::date AS today)
+       SELECT to_char(d, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS n
+         FROM calendar
+         CROSS JOIN LATERAL generate_series(
+           greatest(least(today - ($1::int - 1), coalesce($3::date, today)), today - 89),
+           today, interval '1 day'
+         ) d
          LEFT JOIN (SELECT (created_at AT TIME ZONE $2)::date AS day, count(*) AS n
                       FROM orders o WHERE ${REAL} GROUP BY 1) c ON c.day = d::date
         ORDER BY d`,
-      [chartDays, TZ],
-    )).rows;
+      [Math.min(per.days, 90), TZ, qrRows[0]?.day ?? null],
+    )).rows.map((row) => ({ ...row, qr: qrByDay.get(row.day) ?? { scans: 0, tracked: 0, converted: 0 } }));
 
     // «Требует внимания» — состояние на сейчас, от периода не зависит
     const person = `o.id, o.created_at, o.name, o.phone, o.address, o.budget_rub, o.photos`;
@@ -251,6 +276,7 @@ export default function registerAdminRoutes(app) {
         cancelled_after: a.f_cancel_after, in_work: a.f_work, done: a.done,
       },
       per_day: perDay,
+      partner_qr: partnerQr,
       attention: { no_offers: noOffers.map(num), not_chosen: notChosen.map(num), stalled: stalled.map(num) },
     };
   });

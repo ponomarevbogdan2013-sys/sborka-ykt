@@ -66,6 +66,11 @@
   details.how{margin:18px 0 6px;font-size:12.5px;color:var(--muted);line-height:1.55}
   details.how summary{cursor:pointer;font-weight:700;color:var(--navy);min-height:32px}
   details.how p{margin:6px 0}
+  .daily-chart + .daily-chart{margin-top:16px}
+  .daily-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .daily-table th,.daily-table td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}
+  .daily-table th:first-child,.daily-table td:first-child{text-align:left}
+  details.daily-details summary{min-height:44px;padding:12px 0}
 </style>
 </head>
 <body>
@@ -509,27 +514,36 @@ function funnelRow(name,n,base,prev,first){
     h('div',{class:'nm'},name,!first&&h('span',null,`с прошлого шага: ${pct(n,prev)}`)),
     h('div',{class:'trk'},h('div',{class:'bar',style:`width:${w}%`}),h('div',{class:'val'},`${n} · ${pct(n,base)}`)));
 }
-function dayChart(rows){
-  const max=Math.max(1,...rows.map(r=>r.n));
+function dayChart(rows,title,value,units){
+  const max=Math.max(...rows.map(value));
   const plot=h('div',{class:'plot'});
   const tip=h('div',{class:'tip',hidden:true});
-  const label=r=>`${dm(r.day)} — ${plural(r.n,['заявка','заявки','заявок'])}`;
   const cols=rows.map(r=>{
-    const col=h('div',{class:'col',tabindex:rows.length<=31?'0':null,'aria-label':label(r)},
-      h('div',{class:'cb',style:`height:${r.n?Math.max(3,r.n/max*100):0}%`}));
-    const on=()=>{tip.textContent=label(r);tip.style.left=(col.offsetLeft+col.offsetWidth/2)+'px';tip.hidden=false;};
+    const n=value(r);
+    const label=`${dm(r.day)} — ${plural(n,units)}`;
+    const col=h('div',{class:'col',tabindex:rows.length<=31?'0':null,'aria-label':label},
+      h('div',{class:'cb',style:`height:${n?Math.max(3,n/max*100):0}%`}));
+    const on=()=>{tip.textContent=label;tip.style.left=(col.offsetLeft+col.offsetWidth/2)+'px';tip.hidden=false;};
     const off=()=>{tip.hidden=true;};
     col.onpointerenter=on;col.onfocus=on;col.onpointerleave=off;col.onblur=off;
     return col;
   });
   plot.append(tip,h('div',{class:'cols'},cols),h('div',{class:'xax'},h('span',null,dm(rows[0].day)),h('span',null,dm(rows[rows.length-1].day))));
-  return h('div',null,
-    h('div',{class:'sub',style:'margin:0'},`Заявок за день, максимум: ${max}`),plot,
-    h('details',{class:'how'},h('summary',null,'Таблица по дням'),rows.map(r=>h('div',{class:'off'},h('span',null,dm(r.day)),h('b',null,r.n)))));
+  return h('div',{class:'daily-chart'},h('div',{class:'sub',style:'margin:0'},title),plot);
+}
+const qrPct=qr=>qr.tracked?num1(qr.converted/qr.tracked*100)+'%':'—';
+const qrCount=qr=>`${qr.converted} из ${qr.tracked} сканов с отслеживанием`;
+function dayTable(rows){
+  return h('details',{class:'how daily-details'},h('summary',null,'Таблица по дням'),
+    h('table',{class:'daily-table'},
+      h('thead',null,h('tr',null,['День','Заявки','Сканы QR','Конверсия'].map(label=>h('th',{scope:'col'},label)))),
+      h('tbody',null,rows.map(r=>h('tr',null,
+        h('th',{scope:'row'},dm(r.day)),h('td',null,r.n),h('td',null,r.qr.scans),
+        h('td',{title:r.qr.tracked?qrCount(r.qr):null},qrPct(r.qr)))))));
 }
 async function dash(){
   const d=await api('/api/admin/dashboard?days='+state.days);
-  const k=d.kpi,f=d.funnel,fa=d.fate,at=d.attention;
+  const k=d.kpi,f=d.funnel,fa=d.fate,at=d.attention,qr=d.partner_qr;
   const comTxt=(d.by_category||[]).map(c=>`${catName(c.code).toLowerCase()} ${num1(c.commission_pct)}%`).join(', ');
   const chips=h('div',{class:'chips',style:'margin-bottom:6px'},[[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'Всё время']].map(([v,l])=>
     h('button',{type:'button',class:'chip'+(state.days===v?' on':''),onclick:()=>{state.days=v;setTab('dash');}},l)));
@@ -573,8 +587,13 @@ async function dash(){
     h('div',{class:'eyebrow',style:'margin-top:22px'},'Заявки'),
     h('div',{class:'kgrid'},
       tile('Всего заявок',k.orders,d.period.days?`за всё время: ${k.orders_all}`:null),
-      tile('Заявок в день',num1(k.per_day),`в среднем за ${plural(d.period.span_days,['день','дня','дней'])}`)),
-    h('div',{class:'card row'},dayChart(d.per_day)),
+      tile('Заявок в день',num1(k.per_day),`в среднем за ${plural(d.period.span_days,['день','дня','дней'])}`),
+      tile('Сканы QR партнёров',num1(qr.scans)),
+      tile('Конверсия QR в заявку',qrPct(qr),qr.tracked?qrCount(qr):'Появится с новыми сканами')),
+    h('div',{class:'card row'},
+      dayChart(d.per_day,'Заявки за день',r=>r.n,['заявка','заявки','заявок']),
+      dayChart(d.per_day,'Сканы QR партнёров за день',r=>r.qr.scans,['скан','скана','сканов']),
+      dayTable(d.per_day)),
 
     h('div',{class:'eyebrow',style:'margin-top:22px'},'Спрос и предложение'),
     h('div',{class:'kgrid'},
@@ -584,7 +603,8 @@ async function dash(){
       tile('Мастера',`${k.masters_offered} из ${k.masters_active}`,'откликались за период / активных всего')),
 
     h('details',{class:'how'},h('summary',null,'Как считаем'),
-      h('p',null,'Все показатели периода считаются по заявкам, созданным в этом периоде, — так воронка и деньги сходятся между собой. Спам не учитывается. Сутки — по времени Якутска.'),
+      h('p',null,'Показатели по заявкам считаются по дате их создания. Спам не учитывается. Сутки — по времени Якутска.'),
+      h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
       h('p',null,`Моя прибыль = комиссия платформы (${comTxt} от цены мастера; по уже выбранным заказам — процент на момент выбора мастера) минус доля партнёра, по выполненным заказам. Процент — от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят — это прибыль до расходов.`),
       h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён. Блок «Требует внимания» показывает состояние прямо сейчас и от периода не зависит; пороги «ждёт долго» — 2 и 12 ч для заявок без откликов, 6 и 24 ч для невыбранных, 24 и 72 ч для зависших сделок.')));
 }
