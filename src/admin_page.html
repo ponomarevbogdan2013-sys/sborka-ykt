@@ -16,6 +16,7 @@
   .seg button{min-height:44px;white-space:nowrap}
   .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
   .tools .inp{width:auto;min-width:0;flex:1 1 160px}
+  .tools select.inp{min-height:44px}
   .row{padding:13px 15px;margin-bottom:10px}
   .row .hd{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between}
   .row .tt{font-size:14px;font-weight:700;line-height:1.4;min-width:0;overflow-wrap:anywhere}
@@ -261,12 +262,14 @@ function restoreControl(o){
     button.disabled=true;err('');
     try{
       await api('/api/admin/orders/'+o.id+'/restore',{method:'POST',body:JSON.stringify({stage})});
+      if(stage==='new'&&state.ordersMaster===orderMasterId(o))state.ordersMaster='all';
       state.ordersArchive=false;
       await orders();
       view.querySelector('[data-stage="'+stage+'"]')?.scrollIntoView({block:'nearest',inline:'start'});
     }catch(error){err(error.message);button.disabled=false;}
   }},select,button);
-}function orderTicket(o){
+}
+function orderTicket(o){
   const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
   const waiting=o.board_stage==='commission';
   const canMarkPayment=o.status==='done'&&o.commission_rub>0&&!o.commission_paid_at;
@@ -285,13 +288,35 @@ function restoreControl(o){
       orderDetails(o,orders)),
     payment,inArchive(o)&&restoreControl(o));
 }
+const orderMasterId=o=>o.assigned_master_id==null?'none':String(o.assigned_master_id);
+const masterCollator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
 async function orders(){
   const {orders:all}=await api('/api/admin/orders-full');
   const cf=state.cat||'all', archive=Boolean(state.ordersArchive), ord=state.oord||'new';
-  const base=all.filter(o=>inArchive(o)===archive);
+  const masters=new Map(all.filter(o=>orderMasterId(o)!=='none')
+    .map(o=>[orderMasterId(o),o.master_name||'Мастер #'+orderMasterId(o)]));
+  const compareMasters=([idA,nameA],[idB,nameB])=>masterCollator.compare(nameA,nameB)||masterCollator.compare(idA,idB);
+  const nameCounts=new Map();
+  for(const name of masters.values())nameCounts.set(name,(nameCounts.get(name)||0)+1);
+  const masterFilter=state.ordersMaster==='none'||masters.has(state.ordersMaster)?state.ordersMaster:'all';
+  const masterSelect=h('select',{class:'inp','aria-label':'Фильтр по мастеру',onchange:e=>{state.ordersMaster=e.target.value;orders();}},
+    h('option',{value:'all'},'Все мастера'),h('option',{value:'none'},'Без мастера'),
+    [...masters.entries()].sort(compareMasters).map(([id,name])=>
+      h('option',{value:id},nameCounts.get(name)>1?name+' · #'+id:name)));
+  masterSelect.value=masterFilter;
+
+  const matching=all.filter(o=>(cf==='all'||o.category===cf)&&(masterFilter==='all'||orderMasterId(o)===masterFilter));
   const t=o=>new Date(o.created_at).getTime();
-  const list=base.filter(o=>cf==='all'||o.category===cf)
-    .sort((a,b)=>ord==='new'?t(b)-t(a):t(a)-t(b));
+  const list=matching.filter(o=>inArchive(o)===archive).sort((a,b)=>{
+    if(ord==='master'){
+      const idA=orderMasterId(a),idB=orderMasterId(b);
+      if(idA!==idB){
+        if(idA==='none'||idB==='none')return idA==='none'?1:-1;
+        return compareMasters([idA,masters.get(idA)],[idB,masters.get(idB)]);
+      }
+    }
+    return ord==='old'?t(a)-t(b):t(b)-t(a);
+  });
   const priorScroll=view.querySelector('.orders-board')?.scrollLeft||0;
   const board=h('div',{class:'orders-board',tabindex:'0','aria-label':'Доска заказов'},
     ORDER_LANES.map(([stage,title])=>{
@@ -300,14 +325,14 @@ async function orders(){
         h('h2',null,title,h('span',null,cards.length)),
         cards.length?cards.map(orderTicket):h('div',{class:'empty'},'Нет заявок'));
     }));
-  const count=fn=>all.filter(fn).length;
+  const count=fn=>matching.filter(fn).length;
   show(
     h('div',{class:'chips'},
       h('button',{type:'button',class:'chip'+(!archive?' on':''),onclick:()=>{state.ordersArchive=false;orders();}},`Доска (${count(o=>!inArchive(o))})`),
       h('button',{type:'button',class:'chip'+(archive?' on':''),onclick:()=>{state.ordersArchive=true;orders();}},`Архив (${count(inArchive)})`)),
     h('div',{class:'chips'},[['all','Все категории'],...Object.keys(CAT).map(c=>[c,catName(c)])].map(([k,l])=>
       h('button',{type:'button',class:'chip'+(cf===k?' on':''),onclick:()=>{state.cat=k;orders();}},l))),
-    h('div',{class:'tools'},[['new','Сначала новые'],['old','Сначала старые']].map(([k,l])=>
+    h('div',{class:'tools'},masterSelect,[['new','Сначала новые'],['old','Сначала старые'],['master','По мастерам']].map(([k,l])=>
       h('button',{type:'button',class:'chip'+(ord===k?' on':''),onclick:()=>{state.oord=k;orders();}},l)),
       h('button',{class:'btn ghost',style:'width:auto;margin:0;min-height:44px',onclick:orders},'Обновить')),
     archive?(list.length?list.map(orderTicket):h('div',{class:'empty'},'Архив пуст')):board);
