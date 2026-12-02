@@ -228,7 +228,10 @@ function orderDetails(o,reload){
     h('div',{class:'sub'},`Бюджет клиента ${rub(o.budget_rub)}`,o.calc_low&&` · расчёт ${rub(o.calc_low)}–${rub(o.calc_high)}`,o.ref&&` · партнёр ${o.ref}`),
     o.comment&&h('div',{class:'sub'},'Комментарий: «',o.comment,'»'),
     o.master_name&&h('div',{class:'sub'},'Мастер: ',h('b',null,o.master_name),` ${tel(o.master_phone)} · сумма `,h('span',{class:'sum'},rub(o.agreed_price_rub)),
-      ` · комиссия ${rub(o.commission_rub)}`,o.partner_commission_rub?` · партнёру ${rub(o.partner_commission_rub)}`:''),
+      o.partner_commission_rub?` · партнёру ${rub(o.partner_commission_rub)}`:''),
+    o.commission_rub!=null&&h('div',{class:'sub'},'Комиссия платформы ',h('strong',{class:'sum'},rub(o.commission_rub)),
+      o.commission_override_rub!=null&&' · вручную'),
+    !o.commission_paid_at&&commissionEditor(o,reload),
     h('div',{class:'offs'},o.offers.length?[h('div',{class:'sub',style:'margin:0 0 4px'},`Отклики: ${o.offers.length}`),
       o.offers.map(f=>h('div',{class:'off'+(f.status==='accepted'?' won':'')},
         h('span',null,f.master_name,f.verified?' ✓':'',` ${tel(f.master_phone)}`,f.note&&` — «${f.note}»`),
@@ -236,11 +239,29 @@ function orderDetails(o,reload){
     o.last_at&&h('div',{class:'sub'},`Последнее событие ${fmt(o.last_at)}`,o.last_note?`: ${o.last_note}`:o.last_status?`: ${STATUS[o.last_status]||o.last_status}`:''),
     h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),!inArchive(o)&&sel));
 }
+function commissionEditor(o,reload){
+  const input=h('input',{id:'commission-'+o.id,class:'inp',type:'number',inputmode:'numeric',min:0,max:9999999,step:1,required:true,value:o.commission_rub});
+  const saveButton=h('button',{type:'submit',class:'btn ghost'},'Сохранить комиссию');
+  const resetButton=o.commission_override_rub!=null?h('button',{type:'button',class:'btn ghost',onclick:()=>save(null)},'По тарифу'):null;
+  const error=h('div',{class:'err',role:'alert',hidden:true});
+  async function save(amount){
+    const controls=[input,saveButton,resetButton].filter(Boolean);
+    controls.forEach(control=>{control.disabled=true;});
+    error.hidden=true;
+    try{
+      await api('/api/admin/orders/'+o.id+'/commission-amount',{method:'POST',body:JSON.stringify({amount_rub:amount})});
+      await reload();
+    }catch(e){error.textContent=e.message;error.hidden=false;}
+    finally{controls.forEach(control=>{control.disabled=false;});}
+  }
+  return h('form',{class:'field',onsubmit:e=>{e.preventDefault();save(input.valueAsNumber);}},
+    h('label',{for:input.id},'Комиссия, ₽'),input,h('div',{class:'acts'},saveButton,resetButton),error);
+}
 async function markCommission(o,button){
   if(!confirm(`Подтвердить получение ${rub(o.commission_rub)} по заявке #${o.id}?`))return;
   button.disabled=true;err('');
   try{
-    await api('/api/admin/orders/'+o.id+'/commission',{method:'POST',body:JSON.stringify({paid:true})});
+    await api('/api/admin/orders/'+o.id+'/commission',{method:'POST',body:JSON.stringify({paid:true,expected_rub:Number(o.commission_rub)})});
     await orders();
   }catch(e){err(e.message);button.disabled=false;}
 }
@@ -257,7 +278,7 @@ function restoreControl(o){
     const stage=select.value;
     if(!stage)return;
     const label=select.selectedOptions[0].textContent;
-    const detail=stage==='new'?'\nНазначение мастера и расчёт комиссии будут сброшены.':
+    const detail=stage==='new'?'\nНазначение мастера и цена будут сброшены.':
       stage==='commission'&&o.commission_paid_at?'\nОтметка об оплате будет снята.':'';
     if(!confirm(`Вернуть заявку #${o.id} на этап «${label}»?`+detail))return;
     button.disabled=true;err('');
@@ -669,7 +690,7 @@ async function dash(){
     h('div',{class:'eyebrow',style:'margin-top:22px'},`Деньги · ${d.period.days?'последние '+d.period.days+' дн.':'за всё время'}`),
     h('div',{class:'kgrid'},
       tile('Моя прибыль',rub(k.profit_done),k.profit_work?`ещё ${rub(k.profit_work)} ждём по заказам в работе`:'по выполненным заказам','hero'),
-      tile('Моя прибыль, % от оборота',k.profit_pct==null?'—':num1(k.profit_pct)+'%','комиссия по категории минус доля партнёров','hero'),
+      tile('Моя прибыль, % от оборота',k.profit_pct==null?'—':num1(k.profit_pct)+'%','комиссия платформы минус доля партнёров','hero'),
       tile('Оборот выполненных',rub(k.gmv_done),k.gmv_work?`ещё ${rub(k.gmv_work)} в работе`:'сумма чеков мастеров'),
       tile('Средний чек',k.avg_check==null?'—':rub(k.avg_check),k.deals_n?`по ${plural(k.deals_n,['сделке','сделкам','сделкам'])}`:'сделок пока нет')),
 
@@ -709,7 +730,7 @@ async function dash(){
     h('details',{class:'how'},h('summary',null,'Как считаем'),
       h('p',null,'Показатели по заявкам считаются по дате их создания. Спам не учитывается. Сутки — по времени Якутска.'),
       h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
-      h('p',null,`Моя прибыль = комиссия платформы (${comTxt} от цены мастера; по уже выбранным заказам — процент на момент выбора мастера) минус доля партнёра, по выполненным заказам. Процент — от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят — это прибыль до расходов.`),
+      h('p',null,`Моя прибыль = комиссия платформы минус доля партнёра по выполненным заказам. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент прибыли считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят — это прибыль до расходов.`),
       h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён. Блок «Требует внимания» показывает состояние прямо сейчас и от периода не зависит; пороги «ждёт долго» — 2 и 12 ч для заявок без откликов, 6 и 24 ч для невыбранных, 24 и 72 ч для зависших сделок.')));
 }
 

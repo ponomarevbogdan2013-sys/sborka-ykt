@@ -10,8 +10,9 @@ import { toInt } from "./util.js";
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), "admin_page.html");
 
+const ORDER_COMMISSION = "COALESCE(o.commission_override_rub, o.commission_rub)";
 const COMMISSION_WAITING = `o.status = 'done' AND o.commission_due_at IS NOT NULL
-  AND COALESCE(o.commission_rub, 0) > 0 AND o.commission_paid_at IS NULL`;
+  AND ${ORDER_COMMISSION} > 0 AND o.commission_paid_at IS NULL`;
 const BOARD_STAGE = `CASE
   WHEN o.status = 'open' THEN 'new'
   WHEN o.status IN ('assigned','agreed','en_route','working') THEN 'work'
@@ -21,7 +22,7 @@ const CAN_RESTORE_WORK = `EXISTS (
   SELECT 1 FROM masters m WHERE m.id = o.assigned_master_id AND m.status = 'active'
 )`;
 const CAN_RESTORE_COMMISSION = `o.assigned_master_id IS NOT NULL
-  AND COALESCE(o.agreed_price_rub, 0) > 0 AND COALESCE(o.commission_rub, 0) > 0`;
+  AND COALESCE(o.agreed_price_rub, 0) > 0 AND ${ORDER_COMMISSION} > 0`;
 
 // Публичный адрес сайта: из PUBLIC_BASE_URL или по заголовкам запроса (как в routes_partner.js).
 const PUBLIC_BASE = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
@@ -96,7 +97,8 @@ export default function registerAdminRoutes(app) {
   app.get("/api/admin/orders-full", { onRequest: app.basicAuth }, async () => {
     const r = await q(
       `SELECT o.id, o.created_at, o.name, o.phone, o.address, o.district, o.status, o.budget_rub, o.category,
-              o.calc_low, o.calc_high, o.agreed_price_rub, o.commission_rub, o.partner_commission_rub, o.ref, o.photos,
+              o.calc_low, o.calc_high, o.agreed_price_rub, ${ORDER_COMMISSION} AS commission_rub,
+              o.commission_override_rub, o.partner_commission_rub, o.ref, o.photos,
               o.preferred_date, o.preferred_time, o.scheduled_at, o.comment, o.addons, o.expires_at,
               o.commission_due_at, o.commission_paid_at, (${BOARD_STAGE}) AS board_stage,
               (${CAN_RESTORE_WORK}) AS can_restore_work, (${CAN_RESTORE_COMMISSION}) AS can_restore_commission,
@@ -117,17 +119,54 @@ export default function registerAdminRoutes(app) {
     return { orders: r.rows };
   });
 
+  app.post("/api/admin/orders/:id/commission-amount", { onRequest: app.basicAuth }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const amount = req.body?.amount_rub;
+    if (!Number.isSafeInteger(id) || id <= 0 ||
+        (amount !== null && (!Number.isSafeInteger(amount) || amount < 0 || amount > 9_999_999)))
+      return reply.code(400).send({ ok: false, error: "Укажите комиссию целым числом от 0 до 9 999 999 ₽" });
+
+    const r = await q(
+      `WITH candidate AS (
+         SELECT o.id, o.commission_paid_at, o.commission_override_rub,
+                ${ORDER_COMMISSION} AS previous_amount
+           FROM orders o WHERE o.id = $1 FOR UPDATE
+       ), changed AS (
+         UPDATE orders o SET commission_override_rub = $2::int
+           FROM candidate c WHERE o.id = c.id AND c.commission_paid_at IS NULL
+             AND c.commission_override_rub IS DISTINCT FROM $2::int
+         RETURNING o.id, ${ORDER_COMMISSION} AS amount, c.previous_amount
+       ), event AS (
+         INSERT INTO deal_events (order_id, actor_type, note)
+         SELECT id, 'admin',
+           CASE WHEN $2::int IS NULL THEN 'Комиссия по тарифу: ' ELSE 'Комиссия вручную: ' END ||
+           COALESCE(previous_amount::text || ' ₽', '—') || ' → ' || COALESCE(amount::text || ' ₽', '—')
+           FROM changed
+       )
+       SELECT commission_paid_at FROM candidate`,
+      [id, amount],
+    );
+    if (!r.rowCount)
+      return reply.code(404).send({ ok: false, error: "Заявка не найдена" });
+    if (r.rows[0].commission_paid_at)
+      return reply.code(409).send({ ok: false, error: "Комиссия уже получена. Сначала верните заявку на этап «К оплате комиссии»." });
+    return { ok: true };
+  });
+
   app.post("/api/admin/orders/:id/commission", { onRequest: app.basicAuth }, async (req, reply) => {
     const id = Number(req.params.id);
     const paid = req.body?.paid;
-    if (!Number.isSafeInteger(id) || id <= 0 || typeof paid !== "boolean")
+    const expected = req.body?.expected_rub ?? null;
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof paid !== "boolean" ||
+        (expected !== null && (!Number.isSafeInteger(expected) || expected <= 0 || expected > 2_147_483_647)))
       return reply.code(400).send({ ok: false, error: "Укажите заявку и состояние оплаты" });
 
     const r = await q(
       `WITH changed AS (
-         UPDATE orders SET commission_paid_at = CASE WHEN $2 THEN now() END,
+         UPDATE orders o SET commission_paid_at = CASE WHEN $2 THEN now() END,
                            commission_due_at = COALESCE(commission_due_at, completed_at, now())
-          WHERE id = $1 AND status = 'done' AND commission_rub > 0 AND ($2 OR commission_due_at IS NOT NULL)
+          WHERE id = $1 AND status = 'done' AND ${ORDER_COMMISSION} > 0 AND ($2 OR commission_due_at IS NOT NULL)
+            AND ($3::int IS NULL OR ${ORDER_COMMISSION} = $3)
             AND (commission_paid_at IS NOT NULL) <> $2
           RETURNING id, commission_paid_at
        ), event AS (
@@ -135,14 +174,16 @@ export default function registerAdminRoutes(app) {
          SELECT id, 'admin', CASE WHEN $2 THEN 'Комиссия получена' ELSE 'Отметка об оплате снята' END FROM changed
        )
        SELECT * FROM changed`,
-      [id, paid],
+      [id, paid, expected],
     );
     if (r.rowCount) return { ok: true, commission_paid_at: r.rows[0].commission_paid_at };
     const existing = (await q(
-      `SELECT commission_paid_at FROM orders
-        WHERE id = $1 AND status = 'done' AND commission_rub > 0 AND ($2 OR commission_due_at IS NOT NULL)`,
+      `SELECT commission_paid_at, ${ORDER_COMMISSION} AS amount FROM orders o
+        WHERE id = $1 AND status = 'done' AND ${ORDER_COMMISSION} > 0 AND ($2 OR commission_due_at IS NOT NULL)`,
       [id, paid],
     )).rows[0];
+    if (existing && expected !== null && existing.amount !== expected)
+      return reply.code(409).send({ ok: false, error: "Сумма комиссии изменилась. Обновите заявки и проверьте сумму." });
     if (existing && Boolean(existing.commission_paid_at) === paid)
       return { ok: true, commission_paid_at: existing.commission_paid_at };
     return reply.code(409).send({ ok: false, error: "Для этой заявки отметка об оплате недоступна" });
@@ -248,7 +289,7 @@ export default function registerAdminRoutes(app) {
     const a = (await q(
       `WITH o AS (
          SELECT o.status, o.agreed_price_rub AS agreed,
-                COALESCE(o.commission_rub, 0) AS com, COALESCE(o.partner_commission_rub, 0) AS partner,
+                COALESCE(${ORDER_COMMISSION}, 0) AS com, COALESCE(o.partner_commission_rub, 0) AS partner,
                 (o.chosen_offer_id IS NOT NULL) AS chosen,
                 (o.chosen_offer_id IS NOT NULL OR o.status IN ('assigned','agreed','en_route','working','done')) AS is_deal,
                 (SELECT count(*)::int FROM offers f WHERE f.order_id = o.id) AS n_offers,
@@ -265,9 +306,9 @@ export default function registerAdminRoutes(app) {
               count(*) FILTER (WHERE status = 'cancelled' AND chosen)::int AS f_cancel_after,
               count(*) FILTER (WHERE status IN ('assigned','agreed','en_route','working'))::int AS f_work,
               COALESCE(sum(agreed) FILTER (WHERE status = 'done'), 0)::int AS gmv_done,
-              COALESCE(sum(com - partner) FILTER (WHERE status = 'done'), 0)::int AS profit_done,
+              COALESCE(sum(com - partner) FILTER (WHERE status = 'done'), 0)::float8 AS profit_done,
               COALESCE(sum(agreed) FILTER (WHERE status IN ('assigned','agreed','en_route','working')), 0)::int AS gmv_work,
-              COALESCE(sum(com - partner) FILTER (WHERE status IN ('assigned','agreed','en_route','working')), 0)::int AS profit_work,
+              COALESCE(sum(com - partner) FILTER (WHERE status IN ('assigned','agreed','en_route','working')), 0)::float8 AS profit_work,
               count(*) FILTER (WHERE agreed IS NOT NULL AND status IN ('assigned','agreed','en_route','working','done'))::int AS deals_n,
               avg(agreed) FILTER (WHERE agreed IS NOT NULL AND status IN ('assigned','agreed','en_route','working','done')) AS avg_check,
               count(*) FILTER (WHERE n_offers = 0 AND NOT is_deal)::int AS no_offer,
@@ -284,9 +325,9 @@ export default function registerAdminRoutes(app) {
               count(o.category)::int AS orders,
               count(*) FILTER (WHERE o.status = 'done')::int AS done,
               COALESCE(sum(o.agreed_price_rub) FILTER (WHERE o.status = 'done'), 0)::int AS gmv_done,
-              COALESCE(sum(COALESCE(o.commission_rub,0) - COALESCE(o.partner_commission_rub,0)) FILTER (WHERE o.status = 'done'), 0)::int AS profit_done,
+              COALESCE(sum(COALESCE(${ORDER_COMMISSION},0) - COALESCE(o.partner_commission_rub,0)) FILTER (WHERE o.status = 'done'), 0)::float8 AS profit_done,
               COALESCE(sum(o.agreed_price_rub) FILTER (WHERE o.status IN ('assigned','agreed','en_route','working')), 0)::int AS gmv_work,
-              COALESCE(sum(COALESCE(o.commission_rub,0) - COALESCE(o.partner_commission_rub,0)) FILTER (WHERE o.status IN ('assigned','agreed','en_route','working')), 0)::int AS profit_work
+              COALESCE(sum(COALESCE(${ORDER_COMMISSION},0) - COALESCE(o.partner_commission_rub,0)) FILTER (WHERE o.status IN ('assigned','agreed','en_route','working')), 0)::float8 AS profit_work
          FROM service_categories sc
          LEFT JOIN orders o ON o.category = sc.code AND ${REAL} AND o.created_at >= $1
         GROUP BY sc.code ORDER BY sc.sort, sc.code`,

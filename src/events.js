@@ -15,7 +15,8 @@ export const when = (d = new Date()) =>
 // Данные заказа и мастера для текста уведомления.
 export async function orderCtx(orderId) {
   const r = await q(
-    `SELECT o.id, o.name, o.phone, o.address, o.status, o.ref, o.agreed_price_rub, o.commission_rub,
+    `SELECT o.id, o.name, o.phone, o.address, o.status, o.ref, o.agreed_price_rub, o.commission_override_rub,
+            COALESCE(o.commission_override_rub, o.commission_rub) AS commission_rub,
             (SELECT count(*)::int FROM offers f WHERE f.order_id = o.id AND f.status = 'active') AS offers_active
        FROM orders o WHERE o.id = $1`, [orderId],
   );

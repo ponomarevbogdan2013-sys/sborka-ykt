@@ -230,7 +230,7 @@ export default function registerClientRoutes(app) {
       ownerEvent("order_taken",
         `✅ <b>Заказ взят мастером</b>\nМастер: ${masterLine(mc)}\n${orderLine(oc)}` +
         (oc && oc.address ? `\nАдрес: ${esc(oc.address)}` : "") +
-        `\nСумма: ${rub(agreed)} · комиссия платформы (${Number(off.commission_pct)}%): ${rub(commission)}` +
+        `\nСумма: ${rub(agreed)} · комиссия платформы (${oc?.commission_override_rub != null ? "вручную" : Number(off.commission_pct) + "%"}): ${rub(oc?.commission_rub ?? commission)}` +
         (partnerCommission != null ? ` · партнёру (${esc(off.ref)}): ${rub(partnerCommission)}` : "") +
         `\nВыбран из ${cnt.rows[0].n} откл.`,
         { order_id: off.order_id, master_id: off.master_id, price: agreed });
