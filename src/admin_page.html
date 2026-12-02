@@ -41,7 +41,8 @@
   .orders-board{display:grid;grid-template-columns:repeat(3,minmax(223px,1fr));align-items:start;gap:12px;overflow-x:auto;padding:2px 2px 12px;scroll-snap-type:x proximity}
   .orders-lane{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:8px;min-width:0;scroll-snap-align:start}
   .orders-lane h2{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:2px 2px 8px;color:var(--navy);font-size:14px}
-  .orders-lane h2 span{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .orders-lane h2 .lane-count{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .orders-lane h2 .sum{white-space:nowrap}
   .order-ticket{margin:0 0 8px}
   .order-ticket summary{cursor:pointer;min-height:44px;padding:10px 11px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
   .order-ticket summary .sub{font-weight:500}
@@ -332,8 +333,11 @@ async function orders(){
   const board=h('div',{class:'orders-board',tabindex:'0','aria-label':'Доска заказов'},
     ORDER_LANES.map(([stage,title])=>{
       const cards=list.filter(o=>o.board_stage===stage);
+      const heading=stage==='work'?h('span',null,title,' / ',
+        h('strong',{class:'sum',title:'Общая комиссия по заявкам в работе'},
+          rub(cards.reduce((total,order)=>total+Number(order.commission_rub??0),0)))):title;
       return h('section',{class:'orders-lane','data-stage':stage},
-        h('h2',null,title,h('span',null,cards.length)),
+        h('h2',null,heading,h('span',{class:'lane-count'},cards.length)),
         cards.length?cards.map(orderTicket):h('div',{class:'empty'},'Нет заявок'));
     }));
   const count=fn=>matching.filter(fn).length;
