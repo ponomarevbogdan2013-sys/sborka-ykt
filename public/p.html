@@ -9,6 +9,22 @@
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Партнёр">
+<style>
+  .partner-order-filters{margin-bottom:12px}
+  .partner-order-filters button{flex:1;min-height:44px}
+  .partner-order summary{display:block;cursor:pointer;min-height:44px}
+  .partner-order summary::-webkit-details-marker{display:none}
+  .partner-order .ordtop{flex-wrap:wrap}
+  .partner-order .ordtop b{min-width:0;overflow-wrap:anywhere}
+  .partner-order .metaline{margin-bottom:0}
+  .partner-order .detail-toggle{display:block;margin-top:8px;color:var(--navy);font-size:13px;font-weight:700}
+  .partner-order .detail-toggle::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .partner-order[open] .detail-toggle::after{transform:rotate(225deg)}
+  .partner-order dl{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+  .partner-order dt{color:var(--muted)}
+  .partner-order dd{margin:2px 0 8px;color:var(--ink);font-weight:600}
+  .partner-order dd:last-child{margin-bottom:0}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -78,8 +94,14 @@
 
         <!-- ЗАКАЗЫ -->
         <div class="view pad" data-pv="orders">
+          <div class="seg partner-order-filters" id="pOrderFilters" role="group" aria-label="Статус заказов">
+            <button type="button" class="on" data-status="active" aria-pressed="true">Действующие</button>
+            <button type="button" data-status="done" aria-pressed="false">Выполненные</button>
+          </div>
           <div id="pOrdersList"></div>
-          <p class="note" id="pOrdersEmpty" hidden>Пока нет заказов по вашей ссылке. Раздавайте QR — здесь появятся заявки и ваша комиссия.</p>
+          <p class="note" id="pOrdersEmpty" role="status" hidden></p>
+          <div class="formerr" id="pOrdersError" role="alert" hidden></div>
+          <button type="button" class="btn ghost" id="pOrdersMore" hidden>Показать ещё</button>
         </div>
 
         <!-- ВЫПЛАТЫ -->
@@ -106,7 +128,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/p.js?v=20261203a"></script>
+<script src="js/p.js?v=20261203b"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>

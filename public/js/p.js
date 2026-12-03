@@ -97,18 +97,93 @@ $('#copyRef').onclick=async()=>{
 };
 $('#toPayout').onclick=()=>{showView('payout');loadPayouts();};
 
-async function loadOrders(){
+const partnerOrderStatuses={
+  open:['b-new','Поиск мастера'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],
+  en_route:['b-prog','Мастер выехал'],working:['b-prog','В работе'],done:['b-done','Выполнено'],
+};
+const orderDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'medium',timeStyle:'short'});
+const htmlText=value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const orderList=$('#pOrdersList'), orderMessage=$('#pOrdersEmpty'), orderMore=$('#pOrdersMore');
+let orderFilter='active', orderAfter=null, orderRequest=0, ordersBusy=false, extraOrders=false;
+
+function partnerOrderCard(o){
+  const [badge,label]=partnerOrderStatuses[o.status]||['b-new','Заказ'];
+  const commission=o.partner_commission_rub==null?null:fmt(o.partner_commission_rub);
+  const price=o.agreed_price_rub==null?null:fmt(o.agreed_price_rub);
+  const items=(o.items||[]).map(i=>[i.nm,i.qty>0?'× '+i.qty:null,i.unit].filter(Boolean).join(' ')).join(', ');
+  const addons=(o.addons||[]).join(', ');
+  const date=value=>value?orderDate.format(new Date(value)):null;
+  const info=(name,value)=>value?`<dt>${name}</dt><dd>${htmlText(value)}</dd>`:'';
+  return `<details class="card ordcard partner-order">
+    <summary>
+      <span class="ordtop"><b>№ ${htmlText(o.id)} · ${htmlText(o.title||'Заказ')}</b><span class="badge ${badge}">${label}</span></span>
+      <span class="metaline">${[o.category_label,price].filter(Boolean).map(value=>`<span>${htmlText(value)}</span>`).join('')}</span>
+      <span class="detail-toggle">Детали заказа</span>
+    </summary>
+    <dl>
+      ${info('Работы',items)}
+      ${info('Дополнительные работы',addons)}
+      ${info('Точка продаж',o.location_title)}
+      ${info('Оформлен',date(o.created_at))}
+      ${info('Выезд мастера',date(o.scheduled_at))}
+      ${info('Выполнен',date(o.completed_at))}
+      ${info('Стоимость заказа',price)}
+      ${info(o.status==='done'?'Комиссия партнёра':'Ожидаемая комиссия',commission)}
+    </dl>
+  </details>`;
+}
+
+document.querySelectorAll('#pOrderFilters button').forEach(button=>button.onclick=()=>{
+  orderFilter=button.dataset.status;
+  document.querySelectorAll('#pOrderFilters button').forEach(b=>{
+    const selected=b===button;
+    b.classList.toggle('on',selected);
+    b.setAttribute('aria-pressed',String(selected));
+  });
+  loadOrders();
+});
+orderMore.onclick=()=>loadOrders({append:orderAfter!==null});
+
+async function loadOrders({append=false,background=false}={}){
+  if(background&&(ordersBusy||extraOrders||orderList.querySelector('details[open]')))return;
+  const request=++orderRequest;
+  ordersBusy=true;
+  orderMore.disabled=true;
+  if(!append&&!background){
+    orderAfter=null;
+    extraOrders=false;
+    orderList.replaceChildren();
+    orderMore.hidden=true;
+    orderMessage.textContent='Загружаем заказы…';
+    orderMessage.hidden=false;
+  }
+  err('pOrdersError','');
   try{
-    const {orders=[]}=await api('/partner/orders');
-    $('#pOrdersEmpty').hidden=orders.length>0;
-    const bs={open:['b-new','Ждёт'],assigned:['b-prog','Назначен'],agreed:['b-prog','Договорились'],en_route:['b-prog','В работе'],working:['b-prog','В работе'],done:['b-done','Выполнено'],cancelled:['b-done','Отменён']};
-    $('#pOrdersList').innerHTML=orders.map(o=>{
-      const b=bs[o.status]||['b-new',o.status];
-      const com=o.partner_commission_rub?`<div class="budget" style="color:var(--green)">+${fmt(o.partner_commission_rub)} <small>вам</small></div>`:'<div class="rline">комиссия при выполнении</div>';
-      return `<div class="card ordcard"><div class="ordtop"><h3>${o.title||'Заказ'}</h3><span class="badge ${b[0]}">${b[1]}</span></div>
-        <div class="metaline">${o.category_label?`<span>${o.category_label}</span>`:''}<span>${o.agreed_price_rub?('сумма '+fmt(o.agreed_price_rub)):'в работе'}</span></div>${com}</div>`;
-    }).join('');
-  }catch(e){}
+    const params=new URLSearchParams({status:orderFilter});
+    if(append)params.set('after',orderAfter);
+    const {orders=[],next_after=null}=await api('/partner/orders?'+params);
+    if(request!==orderRequest||(background&&orderList.querySelector('details[open]')))return;
+    const cards=orders.map(partnerOrderCard).join('');
+    if(append)orderList.insertAdjacentHTML('beforeend',cards);
+    else orderList.innerHTML=cards;
+    extraOrders=append;
+    orderAfter=next_after;
+    orderMore.textContent='Показать ещё';
+    orderMore.hidden=orderAfter===null;
+    orderMessage.textContent=orderFilter==='done'?'Выполненных заказов пока нет':'Действующих заказов пока нет';
+    orderMessage.hidden=orderList.childElementCount>0;
+  }catch(e){
+    if(request!==orderRequest||e.message==='auth'||background)return;
+    orderMessage.hidden=true;
+    err('pOrdersError','Не удалось загрузить заказы');
+    orderMore.textContent='Повторить';
+    orderMore.hidden=false;
+  }finally{
+    if(request===orderRequest){
+      ordersBusy=false;
+      orderMore.disabled=false;
+    }
+  }
 }
 
 async function loadPayouts(){
@@ -144,7 +219,7 @@ function refreshNow(){
   const cur=document.querySelector('[data-pv].on');
   const v=cur&&cur.dataset.pv;
   const jobs=[api('/partner/me').then(onMe)];
-  if(v==='orders')jobs.push(loadOrders());
+  if(v==='orders')jobs.push(loadOrders({background:true}));
   if(v==='payout')jobs.push(loadPayouts());
   return Promise.all(jobs).then(()=>true).catch(()=>false);   // false — нет связи
 }

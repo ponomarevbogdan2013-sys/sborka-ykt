@@ -12,6 +12,10 @@ import {
 
 const RL_LOGIN = { config: { rateLimit: { max: 10, timeWindow: "5 minutes" } } };
 const TIERS = ["base", "silver", "gold"];
+const PARTNER_ORDER_STATUSES = {
+  active: ["open", "assigned", "agreed", "en_route", "working"],
+  done: ["done"],
+};
 export const QR_VISIT_COOKIE = "partner_qr";
 const DEMO_CODE = "demo"; // демо-кабинет: вход по ссылке ?ref=demo, вывод отключён (tools/demo_seed.mjs)
 
@@ -493,14 +497,30 @@ export default function registerPartnerRoutes(app) {
     return partnerMe(req.partner, req);
   });
 
-  app.get("/api/partner/orders", { preHandler: requirePartner }, async (req) => {
+  app.get("/api/partner/orders", { preHandler: requirePartner }, async (req, reply) => {
+    const filter = req.query?.status;
+    const after = req.query?.after;
+    if ((filter !== undefined && (typeof filter !== "string" || !Object.hasOwn(PARTNER_ORDER_STATUSES, filter))) ||
+        (after !== undefined && (typeof after !== "string" || !/^[1-9]\d*$/.test(after) || !Number.isSafeInteger(Number(after)))))
+      return reply.code(400).send({ ok: false, error: "Неверный фильтр заказов" });
+    const codes = await groupCodes(req.partner.code);
+    const limit = filter === undefined ? 200 : 25;
     const rows = (await q(
-      `SELECT id, items, status, agreed_price_rub, partner_commission_rub, category
-         FROM orders WHERE ref = $1 ORDER BY created_at DESC LIMIT 200`,
-      [req.partner.code],
+      `SELECT o.id, o.items, o.addons, o.status, o.agreed_price_rub, o.partner_commission_rub, o.category,
+              o.created_at, o.scheduled_at, o.completed_at, p.title AS location_title
+         FROM orders o
+         LEFT JOIN partners p ON p.code = o.ref
+        WHERE o.ref = ANY($1)
+          AND ($2::text[] IS NULL OR o.status = ANY($2))
+          AND ($3::bigint IS NULL OR (o.created_at, o.id) < (
+            SELECT cursor_order.created_at, cursor_order.id FROM orders cursor_order
+             WHERE cursor_order.id = $3 AND cursor_order.ref = ANY($1)
+          ))
+        ORDER BY o.created_at DESC, o.id DESC LIMIT $4`,
+      [codes, filter === undefined ? null : PARTNER_ORDER_STATUSES[filter], after ?? null, limit + 1],
     )).rows;
     return {
-      orders: rows.map((o) => ({
+      orders: rows.slice(0, limit).map((o) => ({
         id: Number(o.id),
         title: orderTitle(o.items, o.id),
         category: o.category,
@@ -508,7 +528,14 @@ export default function registerPartnerRoutes(app) {
         status: o.status,
         agreed_price_rub: o.agreed_price_rub,
         partner_commission_rub: o.partner_commission_rub,
+        created_at: o.created_at,
+        scheduled_at: o.scheduled_at,
+        completed_at: o.completed_at,
+        location_title: codes.length > 1 ? o.location_title : null,
+        items: (Array.isArray(o.items) ? o.items : []).filter(i => i?.nm).map(i => ({ nm: i.nm, qty: i.qty, unit: i.unit })),
+        addons: (Array.isArray(o.addons) ? o.addons : []).map(a => a?.nm).filter(Boolean),
       })),
+      next_after: rows.length > limit ? Number(rows[limit - 1].id) : null,
     };
   });
 
