@@ -15,6 +15,7 @@ const TIERS = ["base", "silver", "gold"];
 const PARTNER_ORDER_STATUSES = {
   active: ["open", "assigned", "agreed", "en_route", "working"],
   done: ["done"],
+  expired: ["expired"],
 };
 export const QR_VISIT_COOKIE = "partner_qr";
 const DEMO_CODE = "demo"; // демо-кабинет: вход по ссылке ?ref=demo, вывод отключён (tools/demo_seed.mjs)

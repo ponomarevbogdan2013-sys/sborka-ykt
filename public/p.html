@@ -11,11 +11,12 @@
 <meta name="apple-mobile-web-app-title" content="Партнёр">
 <style>
   .partner-order-filters{margin-bottom:12px}
-  .partner-order-filters button{flex:1;min-height:44px}
+  .partner-order-filters button{flex:1 1 auto;min-height:44px;padding:7px 4px;font-size:12px}
   .partner-order summary{display:block;cursor:pointer;min-height:44px}
   .partner-order summary::-webkit-details-marker{display:none}
   .partner-order .ordtop{flex-wrap:wrap}
   .partner-order .ordtop b{min-width:0;overflow-wrap:anywhere}
+  .partner-order .b-expired{background:var(--card2);color:var(--muted)}
   .partner-order .metaline{margin-bottom:0}
   .partner-order .detail-toggle{display:block;margin-top:8px;color:var(--navy);font-size:13px;font-weight:700}
   .partner-order .detail-toggle::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
@@ -97,6 +98,7 @@
           <div class="seg partner-order-filters" id="pOrderFilters" role="group" aria-label="Статус заказов">
             <button type="button" class="on" data-status="active" aria-pressed="true">Действующие</button>
             <button type="button" data-status="done" aria-pressed="false">Выполненные</button>
+            <button type="button" data-status="expired" aria-pressed="false">Истёкшие</button>
           </div>
           <div id="pOrdersList"></div>
           <p class="note" id="pOrdersEmpty" role="status" hidden></p>
@@ -128,7 +130,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/p.js?v=20261203b"></script>
+<script src="js/p.js?v=20261203c"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>

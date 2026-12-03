@@ -100,6 +100,12 @@ $('#toPayout').onclick=()=>{showView('payout');loadPayouts();};
 const partnerOrderStatuses={
   open:['b-new','Поиск мастера'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],
   en_route:['b-prog','Мастер выехал'],working:['b-prog','В работе'],done:['b-done','Выполнено'],
+  expired:['b-expired','Срок заявки истёк'],
+};
+const emptyPartnerOrders={
+  active:'Действующих заказов пока нет',
+  done:'Выполненных заказов пока нет',
+  expired:'Истёкших заявок пока нет',
 };
 const orderDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'medium',timeStyle:'short'});
 const htmlText=value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -170,7 +176,7 @@ async function loadOrders({append=false,background=false}={}){
     orderAfter=next_after;
     orderMore.textContent='Показать ещё';
     orderMore.hidden=orderAfter===null;
-    orderMessage.textContent=orderFilter==='done'?'Выполненных заказов пока нет':'Действующих заказов пока нет';
+    orderMessage.textContent=emptyPartnerOrders[orderFilter];
     orderMessage.hidden=orderList.childElementCount>0;
   }catch(e){
     if(request!==orderRequest||e.message==='auth'||background)return;
