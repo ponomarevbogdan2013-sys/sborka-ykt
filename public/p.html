@@ -12,11 +12,14 @@
 <style>
   .partner-order-filters{margin-bottom:12px}
   .partner-order-filters button{flex:1 1 auto;min-height:44px;padding:7px 4px;font-size:12px}
+  @media(max-width:360px){.partner-order-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
   .partner-order summary{display:block;cursor:pointer;min-height:44px}
   .partner-order summary::-webkit-details-marker{display:none}
   .partner-order .ordtop{flex-wrap:wrap}
   .partner-order .ordtop b{min-width:0;overflow-wrap:anywhere}
-  .partner-order .b-expired{background:var(--card2);color:var(--muted)}
+  .partner-order .b-closed{background:var(--card2);color:var(--muted)}
+  .partner-order .partner-order-commission{display:block;color:var(--green);margin-top:5px}
+  .partner-order[open] .partner-order-commission{display:none}
   .partner-order .metaline{margin-bottom:0}
   .partner-order .detail-toggle{display:block;margin-top:8px;color:var(--navy);font-size:13px;font-weight:700}
   .partner-order .detail-toggle::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
@@ -99,6 +102,7 @@
             <button type="button" class="on" data-status="active" aria-pressed="true">Действующие</button>
             <button type="button" data-status="done" aria-pressed="false">Выполненные</button>
             <button type="button" data-status="expired" aria-pressed="false">Истёкшие</button>
+            <button type="button" data-status="cancelled" aria-pressed="false">Отменённые</button>
           </div>
           <div id="pOrdersList"></div>
           <p class="note" id="pOrdersEmpty" role="status" hidden></p>
@@ -130,7 +134,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/p.js?v=20261203c"></script>
+<script src="js/p.js?v=20261203d"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>

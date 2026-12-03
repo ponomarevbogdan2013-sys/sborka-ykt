@@ -100,12 +100,13 @@ $('#toPayout').onclick=()=>{showView('payout');loadPayouts();};
 const partnerOrderStatuses={
   open:['b-new','Поиск мастера'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],
   en_route:['b-prog','Мастер выехал'],working:['b-prog','В работе'],done:['b-done','Выполнено'],
-  expired:['b-expired','Срок заявки истёк'],
+  expired:['b-closed','Срок заявки истёк'],cancelled:['b-closed','Отменён'],
 };
 const emptyPartnerOrders={
   active:'Действующих заказов пока нет',
   done:'Выполненных заказов пока нет',
   expired:'Истёкших заявок пока нет',
+  cancelled:'Отменённых заказов пока нет',
 };
 const orderDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yakutsk',dateStyle:'medium',timeStyle:'short'});
 const htmlText=value=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -124,6 +125,7 @@ function partnerOrderCard(o){
     <summary>
       <span class="ordtop"><b>№ ${htmlText(o.id)} · ${htmlText(o.title||'Заказ')}</b><span class="badge ${badge}">${label}</span></span>
       <span class="metaline">${[o.category_label,price].filter(Boolean).map(value=>`<span>${htmlText(value)}</span>`).join('')}</span>
+      ${o.status==='done'&&commission?`<span class="budget partner-order-commission">${o.partner_commission_rub>0?'+':''}${commission} <small>вам</small></span>`:''}
       <span class="detail-toggle">Детали заказа</span>
     </summary>
     <dl>
@@ -134,7 +136,7 @@ function partnerOrderCard(o){
       ${info('Выезд мастера',date(o.scheduled_at))}
       ${info('Выполнен',date(o.completed_at))}
       ${info('Стоимость заказа',price)}
-      ${info(o.status==='done'?'Комиссия партнёра':'Ожидаемая комиссия',commission)}
+      ${o.status==='cancelled'?'':info(o.status==='done'?'Комиссия партнёра':'Ожидаемая комиссия',commission)}
     </dl>
   </details>`;
 }
