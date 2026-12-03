@@ -59,6 +59,8 @@ function onMe(d){
   $('#stClicks').textContent=d.scans||0;
   $('#stOrders').textContent=d.orders_count||0;
   $('#stDone').textContent=d.done_count||0;
+  $('#stInWorkCount').textContent=Number(d.in_work_count||0).toLocaleString('ru-RU');
+  $('#stInWorkCommission').textContent=fmt(d.in_work_commission_rub);
   $('#stEarned').textContent=fmt(d.total_earned_rub);
   $('#stBalance').textContent=fmt(d.balance_rub);
   $('#poBalance').textContent=fmt(d.balance_rub);

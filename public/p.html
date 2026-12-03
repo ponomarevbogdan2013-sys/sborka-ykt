@@ -47,6 +47,13 @@
             <div class="stat"><div class="n" id="stOrders">0</div><div class="l">заказов</div></div>
             <div class="stat"><div class="n" id="stDone">0</div><div class="l">выполнено</div></div>
             <div class="stat"><div class="n" id="stEarned">0 ₽</div><div class="l">заработано</div></div>
+            <div class="stat" style="grid-column:1 / -1">
+              <div class="n" style="font-size:14px">В работе</div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px">
+                <div><div class="n" id="stInWorkCount">0</div><div class="l">заказов</div></div>
+                <div><div class="n" id="stInWorkCommission">0 ₽</div><div class="l">ожидаемая комиссия</div></div>
+              </div>
+            </div>
           </div>
 
           <div class="card" style="padding:16px;margin:6px 0 14px;text-align:center">
@@ -99,7 +106,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/p.js?v=20261116b"></script>
+<script src="js/p.js?v=20261203a"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>

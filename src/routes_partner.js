@@ -70,6 +70,7 @@ async function groupCodes(code) {
 // Сводка кабинета. Деньги считаем «на лету» из orders + partner_payouts,
 // чтобы не зависеть от отдельного шага начисления:
 //   заработано  = Σ partner_commission_rub по выполненным заказам по ВСЕЙ группе точек
+//   в работе   = заказы с назначенным мастером и ожидаемая комиссия по ним
 //   баланс      = заработано − выплачено(paid) − уже запрошено(requested)
 async function partnerMe(p, req) {
   const codes = await groupCodes(p.code);
@@ -77,14 +78,22 @@ async function partnerMe(p, req) {
     `SELECT
        (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = ANY($1)) AS clicks,
        (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = ANY($1) AND via_qr) AS scans,
-       (SELECT COUNT(*)::int FROM orders WHERE ref = ANY($1)) AS orders_count,
-       (SELECT COUNT(*)::int FROM orders WHERE ref = ANY($1) AND status = 'done') AS done_count,
-       (SELECT COALESCE(SUM(partner_commission_rub),0)::int FROM orders
-          WHERE ref = ANY($1) AND status = 'done' AND partner_commission_rub IS NOT NULL) AS total_earned_rub,
+       stats.*,
        (SELECT COALESCE(SUM(amount_rub),0)::int FROM partner_payouts
           WHERE partner_code = ANY($1) AND status = 'paid') AS paid_rub,
        (SELECT COALESCE(SUM(amount_rub),0)::int FROM partner_payouts
-          WHERE partner_code = ANY($1) AND status = 'requested') AS pending_rub`,
+          WHERE partner_code = ANY($1) AND status = 'requested') AS pending_rub
+       FROM (
+         SELECT COUNT(*)::int AS orders_count,
+                (COUNT(*) FILTER (WHERE status = 'done'))::int AS done_count,
+                COALESCE(SUM(partner_commission_rub) FILTER (WHERE status = 'done'), 0)::int AS total_earned_rub,
+                (COUNT(*) FILTER (WHERE in_work))::int AS in_work_count,
+                COALESCE(SUM(partner_commission_rub) FILTER (WHERE in_work), 0) AS in_work_commission_rub
+           FROM (
+             SELECT status, partner_commission_rub, status IN ('assigned','agreed','en_route','working') AS in_work
+               FROM orders WHERE ref = ANY($1)
+           ) partner_orders
+       ) stats`,
     [codes],
   )).rows[0];
 
@@ -114,6 +123,8 @@ async function partnerMe(p, req) {
     scans: s.scans,
     orders_count: s.orders_count,
     done_count: s.done_count,
+    in_work_count: s.in_work_count,
+    in_work_commission_rub: Number(s.in_work_commission_rub),
     total_earned_rub: s.total_earned_rub,
     balance_rub: balance,
     ref_link: refLink(req, p.code, p.custom_domain),
