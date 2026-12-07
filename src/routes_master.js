@@ -8,10 +8,10 @@ import QRCode from "qrcode";
 import { q } from "./db.js";
 import { ownerEvent, orderCtx, masterCtx, orderLine, masterLine, rub, esc } from "./events.js";
 import { clean, toInt, normPhone, newToken, PHONE_RE } from "./util.js";
-import { enqueueOfferMessage } from "./messenger.js";
+import { enqueueMasterPasswordRecovery, enqueueOfferMessage, messengerMode } from "./messenger.js";
 import { categoryLabel } from "./pricing.js";
 import {
-  hashPassword, verifyPassword, createSession, destroySession,
+  hashPassword, verifyPassword, hashRecoveryToken, createSession, destroySession,
   setSidCookie, clearSidCookie, requireRole, SID_COOKIE,
 } from "./auth.js";
 
@@ -342,21 +342,35 @@ export default function registerMasterRoutes(app) {
     return { ok: true };
   });
 
-  // Установка нового пароля по ссылке-сбросу от владельца (/m?reset=<token>).
+  app.post("/api/master/password-recovery", { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (req, reply) => {
+    const phone = normPhone(clean(req.body?.phone, 32));
+    if (!/^7\d{10}$/.test(phone))
+      return reply.code(400).send({ ok: false, error: "Укажите номер телефона, указанный при регистрации" });
+    if (messengerMode() === "off")
+      return reply.code(503).send({ ok: false, error: "Восстановление через мессенджеры временно недоступно. Запросите ссылку у администратора." });
+    await enqueueMasterPasswordRecovery(phone);
+    return reply.code(202).send({ ok: true });
+  });
+
+  // Установка нового пароля по одноразовой ссылке администратора или из мессенджера.
   app.post("/api/master/reset-password", RL_LOGIN, async (req, reply) => {
     const { reset_token: token, password } = req.body || {};
     if (!validNewPassword(password)) return reply.code(400).send({ ok: false, error: NEW_PASSWORD_ERROR });
-    const badLink = { ok: false, error: "Ссылка недействительна. Попросите новую у администратора." };
-    if (typeof token !== "string" || !/^[a-f0-9]{36}$/.test(token)) return reply.code(400).send(badLink);
+    const badLink = { ok: false, error: "Ссылка недействительна или истекла. Запросите новую на экране входа." };
+    if (typeof token !== "string" || !/^(?:[a-f0-9]{36}|[a-f0-9]{64})$/.test(token)) return reply.code(400).send(badLink);
     const r = await q(
       `WITH changed AS (
-         UPDATE masters SET password_hash = $2, reset_token = NULL, last_seen_at = now()
-          WHERE reset_token = $1 AND status = 'active' RETURNING id
+         UPDATE masters SET password_hash = $2, reset_token = NULL, last_seen_at = now(),
+                            password_recovery_hash = NULL, password_recovery_expires_at = NULL,
+                            password_recovery_requested_at = NULL
+          WHERE status = 'active' AND (reset_token = $1 OR
+            (password_recovery_hash = $3 AND password_recovery_expires_at > now()))
+         RETURNING id
        ), signed_out AS (
          DELETE FROM sessions s USING changed c WHERE s.user_type = 'master' AND s.user_id = c.id
        )
        SELECT id FROM changed`,
-      [token, await hashPassword(password)],
+      [token.length === 36 ? token : null, await hashPassword(password), token.length === 64 ? hashRecoveryToken(token) : null],
     );
     if (!r.rowCount) return reply.code(400).send(badLink);
     const mid = Number(r.rows[0].id);
@@ -373,7 +387,9 @@ export default function registerMasterRoutes(app) {
          SELECT m.id, m.password_hash FROM masters m JOIN sessions s ON s.user_id = m.id
           WHERE m.id = $1 AND s.user_type = 'master' AND s.token = $2 AND s.expires_at > now()
        ), changed AS (
-         UPDATE masters m SET password_hash = $3, reset_token = NULL
+         UPDATE masters m SET password_hash = $3, reset_token = NULL,
+                              password_recovery_hash = NULL, password_recovery_expires_at = NULL,
+                              password_recovery_requested_at = NULL
            FROM account a WHERE m.id = a.id AND m.status = 'active' AND m.password_hash = a.password_hash
          RETURNING m.id
        ), signed_out AS (

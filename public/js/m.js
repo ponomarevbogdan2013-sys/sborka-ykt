@@ -103,7 +103,7 @@ document.querySelectorAll('[data-authtab]').forEach(c=>c.onclick=()=>setAuthTab(
   const p=new URLSearchParams(location.search);
   const invite=p.get('invite');
   const join=p.get('join');
-  const reset=p.get('reset');
+  const reset=new URLSearchParams(location.hash.slice(1)).get('reset')||p.get('reset');
   if(reset){
     // Ссылка-сброс от владельца не живёт, пока мастер уже вошёл по старому паролю —
     // если сессия ещё жива, просто ведём в кабинет, ничего не трогая.
@@ -142,6 +142,23 @@ $('#loginBtn').onclick=async()=>{
     await jpost('/master/login',{phone:$('#a_phone').value.trim(),password:$('#a_pass').value});
     const me=await api('/master/me');onMe(me);showCabinetStart();
   }catch(e){err('authErr',e.message==='auth'?'Неверный телефон или пароль':e.message);}
+};
+$('#forgotPassword').ontoggle=()=>{
+  const phone=$('#forgotPhone');
+  if($('#forgotPassword').open&&!phone.value)phone.value=$('#a_phone').value;
+};
+$('#forgotForm').onsubmit=async e=>{
+  e.preventDefault();
+  const send=$('#forgotSend'), status=$('#forgotStatus');
+  if(send.disabled)return;
+  send.disabled=true;status.hidden=true;
+  err('forgotErr','');
+  try{
+    await jpost('/master/password-recovery',{phone:$('#forgotPhone').value.trim()});
+    status.textContent='Если номер зарегистрирован, ссылка придёт в WhatsApp или MAX. Если сообщения нет, свяжитесь с администратором.';
+    status.hidden=false;
+  }catch(e){err('forgotErr',e.message);}
+  finally{send.disabled=false;}
 };
 
 // ---- Активация по инвайту ----

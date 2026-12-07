@@ -1,5 +1,5 @@
 // Пароли (builtin crypto.scrypt, без нативных зависимостей) + серверные сессии.
-import { scrypt, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, scrypt, randomBytes, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { q } from "./db.js";
 
@@ -7,6 +7,7 @@ const scryptAsync = promisify(scrypt);
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 const SESSION_TTL_MS = (Number(process.env.SESSION_TTL_DAYS || 30)) * 24 * 3600 * 1000;
 export const SID_COOKIE = "sid";
+export const hashRecoveryToken = (token) => createHash("sha256").update(token).digest("hex");
 
 // формат хранения: s2$<saltHex>$<hashHex>
 export async function hashPassword(pw) {

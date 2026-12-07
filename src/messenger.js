@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { q } from "./db.js";
 import { notify } from "./notify.js";
-import { normPhone, clean, isTestName } from "./util.js";
+import { normPhone, clean, isTestName, newToken } from "./util.js";
+import { hashRecoveryToken } from "./auth.js";
 import { categoryLabel } from "./pricing.js";
 import { AGREEMENT_REMINDER, agreementReminderText, agreementStillPending } from "./order_agreement.js";
 
@@ -36,6 +37,8 @@ const SERVICES = {
 };
 const CH_ORDER = ["whatsapp", "max"];
 const CH_NAME = { whatsapp: "WhatsApp", max: "MAX" };
+const MASTER_PASSWORD_RECOVERY = "master_password_recovery";
+const RECOVERY_BASE = process.env.PUBLIC_BASE_URL || "https://xn--14-6kcay4b4agj.xn--p1ai";
 
 export const messengerMode = () => MODE;
 
@@ -115,6 +118,21 @@ export async function deliver({ phone, text, clientId = null, ctx = "", only = n
 }
 
 // ---------- постановка в очередь (из обработчика отклика) ----------
+export async function enqueueMasterPasswordRecovery(phone) {
+  if (MODE === "off" || (MODE === "test" && !TEST_PHONES.has(phone))) return;
+  await q(
+    `WITH requested AS (
+       UPDATE masters SET password_recovery_requested_at = now()
+        WHERE phone = $1 AND status = 'active' AND password_hash IS NOT NULL AND NOT messenger_off
+          AND (password_recovery_requested_at IS NULL OR password_recovery_requested_at <= now() - interval '5 minutes')
+       RETURNING id, password_recovery_requested_at
+     )
+     INSERT INTO notifications (channel, recipient_type, recipient_id, template, created_at)
+     SELECT 'messenger', 'master', id, $2, password_recovery_requested_at FROM requested`,
+    [phone, MASTER_PASSWORD_RECOVERY],
+  );
+}
+
 export async function enqueueOfferMessage(clientId, orderId, offerId, price) {
   if (MODE === "off") return;
   await q(
@@ -174,7 +192,38 @@ const MASTER_ASSIGNED = "{name}, клиент выбрал вас по заяв�
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "");
 
+async function processPasswordRecovery(n) {
+  const token = newToken(32);
+  const link = new URL("/m", RECOVERY_BASE);
+  if (link.protocol !== "https:") throw new Error("Для восстановления пароля нужен HTTPS");
+  link.hash = "reset=" + token;
+  const { rows: [master] } = await q(
+    `UPDATE masters m SET password_recovery_hash = $2, password_recovery_expires_at = now() + interval '20 minutes'
+       FROM notifications n
+      WHERE n.id = $1 AND n.recipient_id = m.id AND n.created_at = m.password_recovery_requested_at
+        AND n.created_at > now() - interval '10 minutes' AND m.status = 'active' AND NOT m.messenger_off
+        AND ($3::text[] IS NULL OR m.phone = ANY($3))
+     RETURNING m.name, m.phone`,
+    [n.id, hashRecoveryToken(token), MODE === "test" ? [...TEST_PHONES] : null],
+  );
+  if (!master) {
+    await setRow(n.id, "skipped", { error: "Запрос восстановления устарел или недоступен" });
+    return false;
+  }
+  const text = fill("{name}, чтобы задать новый пароль мастера в «Доме Мастеров», откройте ссылку. Она действует 20 минут.\n{link}", {
+    name: firstName(master.name), link: link.href,
+  });
+  const d = await deliver({ phone: normPhone(master.phone), text, noOwner: true });
+  // Ссылку и подробности доставки не сохраняем в журнале уведомлений.
+  await setRow(n.id, d.ok ? "sent" : "failed", {
+    channel: d.via || "messenger",
+    error: d.ok ? null : "Ссылка не доставлена через WhatsApp или MAX",
+  });
+  return true;
+}
+
 async function processMasterRow(n) {
+  if (n.template === MASTER_PASSWORD_RECOVERY) return processPasswordRecovery(n);
   const orderId = Number(n.payload?.order_id);
   const m = (await q(`SELECT id, name, phone, status, messenger_off FROM masters WHERE id = $1`, [n.recipient_id])).rows[0];
   if (!m || m.status !== "active") { await setRow(n.id, "skipped", { error: "мастер не активен" }); return false; }

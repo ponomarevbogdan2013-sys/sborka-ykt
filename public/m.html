@@ -37,9 +37,15 @@
           <div class="field"><label>Пароль</label><input class="inp" id="a_pass" type="password" placeholder="Ваш пароль"></div>
           <div class="formerr" id="authErr" hidden></div>
           <button class="btn primary" id="loginBtn">Войти</button>
-          <details class="agreement">
+          <details class="agreement" id="forgotPassword">
             <summary class="btn ghost">Забыли пароль?</summary>
-            <p class="note">Попросите администратора «Дома Мастеров» прислать одноразовую ссылку. Откройте её и задайте новый пароль.</p>
+            <form id="forgotForm" method="post">
+              <p class="lead">Отправим ссылку для нового пароля в WhatsApp или MAX.</p>
+              <div class="field"><label for="forgotPhone">Телефон, указанный при регистрации</label><input class="inp" id="forgotPhone" type="tel" autocomplete="tel" placeholder="+7 ___ ___-__-__" required></div>
+              <div class="formerr" id="forgotErr" role="alert" hidden></div>
+              <button type="submit" class="btn primary" id="forgotSend">Получить ссылку</button>
+              <p class="note" id="forgotStatus" role="status" hidden></p>
+            </form>
           </details>
         </div>
 
@@ -187,7 +193,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/m.js?v=20261207a"></script>
+<script src="js/m.js?v=20261207b"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>
