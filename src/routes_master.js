@@ -22,6 +22,8 @@ const DOC_DIR = join(UPLOAD_DIR, "docs");  // под админ-доступом
 
 const requireMaster = requireRole("master");
 const RL_LOGIN = { config: { rateLimit: { max: 10, timeWindow: "5 minutes" } } };
+const NEW_PASSWORD_ERROR = "Укажите пароль от 6 до 128 символов";
+const validNewPassword = value => typeof value === "string" && value.length >= 6 && value.length <= 128;
 
 // Личная ссылка мастера на сайт для клиентов: ?m=<ref_code> — просто счётчик переходов
 // (master_clicks), БЕЗ денег и без связи с партнёрской ?ref= (та жёстко привязана внешним
@@ -342,19 +344,47 @@ export default function registerMasterRoutes(app) {
 
   // Установка нового пароля по ссылке-сбросу от владельца (/m?reset=<token>).
   app.post("/api/master/reset-password", RL_LOGIN, async (req, reply) => {
-    const b = req.body || {};
-    const token = clean(b.reset_token, 64);
-    const password = String(b.password || "");
-    if (password.length < 6) return reply.code(400).send({ ok: false, error: "пароль от 6 символов" });
-    const r = await q(`SELECT id FROM masters WHERE reset_token = $1 AND status = 'active'`, [token]);
-    if (!r.rowCount) return reply.code(400).send({ ok: false, error: "ссылка недействительна — попросите новую у владельца" });
-    const mid = Number(r.rows[0].id);
-    await q(
-      `UPDATE masters SET password_hash = $1, reset_token = NULL, last_seen_at = now() WHERE id = $2`,
-      [await hashPassword(password), mid],
+    const { reset_token: token, password } = req.body || {};
+    if (!validNewPassword(password)) return reply.code(400).send({ ok: false, error: NEW_PASSWORD_ERROR });
+    const badLink = { ok: false, error: "Ссылка недействительна. Попросите новую у администратора." };
+    if (typeof token !== "string" || !/^[a-f0-9]{36}$/.test(token)) return reply.code(400).send(badLink);
+    const r = await q(
+      `WITH changed AS (
+         UPDATE masters SET password_hash = $2, reset_token = NULL, last_seen_at = now()
+          WHERE reset_token = $1 AND status = 'active' RETURNING id
+       ), signed_out AS (
+         DELETE FROM sessions s USING changed c WHERE s.user_type = 'master' AND s.user_id = c.id
+       )
+       SELECT id FROM changed`,
+      [token, await hashPassword(password)],
     );
+    if (!r.rowCount) return reply.code(400).send(badLink);
+    const mid = Number(r.rows[0].id);
     const sess = await createSession("master", mid, req);
     setSidCookie(reply, sess.token, sess.expires);
+    return { ok: true };
+  });
+
+  app.put("/api/master/password", { ...RL_LOGIN, preHandler: requireMaster }, async (req, reply) => {
+    const password = req.body?.password;
+    if (!validNewPassword(password)) return reply.code(400).send({ ok: false, error: NEW_PASSWORD_ERROR });
+    const r = await q(
+      `WITH account AS MATERIALIZED (
+         SELECT m.id, m.password_hash FROM masters m JOIN sessions s ON s.user_id = m.id
+          WHERE m.id = $1 AND s.user_type = 'master' AND s.token = $2 AND s.expires_at > now()
+       ), changed AS (
+         UPDATE masters m SET password_hash = $3, reset_token = NULL
+           FROM account a WHERE m.id = a.id AND m.status = 'active' AND m.password_hash = a.password_hash
+         RETURNING m.id
+       ), signed_out AS (
+         DELETE FROM sessions s USING changed c
+          WHERE s.user_type = 'master' AND s.user_id = c.id AND s.token <> $2
+       )
+       SELECT id FROM changed`,
+      [req.user.userId, req.user.token, await hashPassword(password)],
+    );
+    if (!r.rowCount)
+      return reply.code(409).send({ ok: false, error: "Не удалось сменить пароль. Войдите в кабинет заново." });
     return { ok: true };
   });
 

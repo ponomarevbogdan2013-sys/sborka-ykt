@@ -109,7 +109,7 @@ document.querySelectorAll('[data-authtab]').forEach(c=>c.onclick=()=>setAuthTab(
     // если сессия ещё жива, просто ведём в кабинет, ничего не трогая.
     try{const me=await api('/master/me');onMe(me);history.replaceState({},'', '/m');showView('feed');loadFeed();return;}
     catch(e){/* сессии нет — показываем форму сброса */}
-    state.reset=reset;showView('reset');return;
+    showPasswordForm(reset);return;
   }
   if(invite||join){
     // Ссылку могли открыть повторно после того, как мастер уже активировался и вошёл —
@@ -176,18 +176,53 @@ $('#activateBtn').onclick=async()=>{
   }
 };
 
-// ---- Сброс пароля по ссылке от владельца ----
-$('#resetBtn').onclick=async()=>{
+// ---- Новый пароль из анкеты или по ссылке администратора ----
+function showPasswordForm(token=null){
+  state.reset=token;
+  $('#resetForm').reset();
   err('rsErr','');
-  const p1=$('#rs_pass').value,p2=$('#rs_pass2').value;
-  if(p1.length<6)return err('rsErr','Пароль минимум 6 символов');
-  if(p1!==p2)return err('rsErr','Пароли не совпадают');
-  try{
-    await jpost('/master/reset-password',{reset_token:state.reset,password:p1});
-    const me=await api('/master/me');onMe(me);
+  $('#passwordStatus').hidden=true;
+  $('#resetBack').textContent=token?'Вернуться ко входу':'Назад в анкету';
+  showView('reset');
+}
+$('#changePasswordBtn').onclick=()=>showPasswordForm();
+$('#resetBack').onclick=()=>{
+  $('#resetForm').reset();
+  if(state.reset){
+    state.reset=null;
     history.replaceState({},'', '/m');
-    showView('feed');loadFeed();
-  }catch(e){err('rsErr',e.message);}
+    showView('auth');
+  }else showView('profile');
+};
+$('#resetForm').onsubmit=async e=>{
+  e.preventDefault();
+  const save=$('#resetBtn'),back=$('#resetBack');
+  if(save.disabled)return;
+  save.disabled=true;back.disabled=true;
+  err('rsErr','');
+  const password=$('#rs_pass').value;
+  const token=state.reset;
+  try{
+    if(token){
+      await jpost('/master/reset-password',{reset_token:token,password});
+      state.reset=null;
+      history.replaceState({},'', '/m');
+      const me=await api('/master/me');onMe(me);
+      showCabinetStart();
+    }else{
+      await jput('/master/password',{password});
+      const status=$('#passwordStatus');
+      status.textContent='Пароль изменён';
+      status.hidden=false;
+      showView('profile');
+    }
+  }catch(e){
+    if(e.message==='auth')err('authErr','Войдите в кабинет мастера заново');
+    else err('rsErr',e.message);
+  }finally{
+    $('#resetForm').reset();
+    save.disabled=false;back.disabled=false;
+  }
 };
 
 // ---- Профиль ----

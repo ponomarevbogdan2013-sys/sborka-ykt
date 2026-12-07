@@ -37,6 +37,10 @@
           <div class="field"><label>Пароль</label><input class="inp" id="a_pass" type="password" placeholder="Ваш пароль"></div>
           <div class="formerr" id="authErr" hidden></div>
           <button class="btn primary" id="loginBtn">Войти</button>
+          <details class="agreement">
+            <summary class="btn ghost">Забыли пароль?</summary>
+            <p class="note">Попросите администратора «Дома Мастеров» прислать одноразовую ссылку. Откройте её и задайте новый пароль.</p>
+          </details>
         </div>
 
         <!-- АКТИВАЦИЯ ПО ИНВАЙТУ -->
@@ -55,13 +59,15 @@
           <button class="btn primary" id="activateBtn">Продолжить</button>
         </div>
 
-        <!-- СБРОС ПАРОЛЯ (ссылка от владельца) -->
+        <!-- НОВЫЙ ПАРОЛЬ -->
         <div class="view pad" data-mv="reset">
-          <div class="callout"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span>Задайте новый пароль для входа в Дом Мастеров.</span></div>
-          <div class="field"><label>Новый пароль</label><input class="inp" id="rs_pass" type="password" placeholder="Минимум 6 символов"></div>
-          <div class="field"><label>Повторите пароль</label><input class="inp" id="rs_pass2" type="password"></div>
-          <div class="formerr" id="rsErr" hidden></div>
-          <button class="btn primary" id="resetBtn">Сохранить пароль</button>
+          <h2 class="sc">Новый пароль</h2>
+          <form id="resetForm" method="post">
+            <div class="field"><label for="rs_pass">Новый пароль</label><input class="inp" id="rs_pass" name="password" type="password" autocomplete="new-password" minlength="6" maxlength="128" placeholder="Минимум 6 символов" required></div>
+            <div class="formerr" id="rsErr" role="alert" hidden></div>
+            <button type="submit" class="btn primary" id="resetBtn">Сохранить пароль</button>
+          </form>
+          <button type="button" class="btn ghost" id="resetBack">Назад</button>
         </div>
 
         <!-- ЛЕНТА ЗАЯВОК -->
@@ -164,6 +170,8 @@
           <button class="btn ghost" id="installBtn" style="margin-top:8px" hidden>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>Установить приложение
           </button>
+          <button type="button" class="btn ghost" id="changePasswordBtn" style="margin-top:8px">Сменить пароль</button>
+          <p class="note" id="passwordStatus" role="status" hidden></p>
           <button class="btn ghost" id="logoutBtn" style="margin-top:8px">Выйти</button>
         </div>
 
@@ -179,7 +187,7 @@
   </div>
 </div>
 <script src="js/ptr.js"></script>
-<script src="js/m.js?v=20261201g"></script>
+<script src="js/m.js?v=20261207a"></script>
 <script src="js/push.js"></script>
 <script src="js/pwa.js"></script>
 </body>
