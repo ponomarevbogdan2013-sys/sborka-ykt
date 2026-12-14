@@ -74,15 +74,23 @@
   const dateRu=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?m[3]+'.'+m[2]+'.'+m[1]:'';};
   const catLine=o=>[o.category_label,dateRu(o.preferred_date)].filter(Boolean).map(esc).join(' · ');
   function title(o){return o.title||(o.items||[]).map(i=>i.nm+(i.qty>1?' ×'+i.qty:'')).join(', ')||'Заказ';}
-  const bStatus={open:['b-new','Ждёт откликов'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],en_route:['b-prog','Договорились'],working:['b-prog','Договорились'],done:['b-done','Выполнено'],cancelled:['b-done','Отменён']};
+  const bStatus={open:['b-new','Ждёт откликов'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],en_route:['b-prog','Договорились'],working:['b-prog','Договорились'],done:['b-done','Выполнено'],cancelled:['b-muted','Заявка отменена'],expired:['b-muted','Срок заявки истёк']};
+  function countWord(n,one,few,many){
+    return n+' '+(n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many);
+  }
+  function statusOf(o){
+    const n=o.offers?.length||0;
+    if(o.status==='open'&&n)return ['b-prog','Получено '+countWord(n,'предложение','предложения','предложений')];
+    return bStatus[o.status]||['b-muted','Заявка закрыта'];
+  }
+  const budget=o=>o.budget_rub>0?'Бюджет '+fmt(o.budget_rub):'Бюджет не указан';
 
   function renderList(orders){
     $('#zListItems').innerHTML=orders.map(o=>{
-      const b=bStatus[o.status]||['b-new',o.status];
-      const cnt=(o.offers&&o.offers.length)?`${o.offers.length} откл.`:'';
-      return `<div class="card ordcard" data-open="${o.id}" style="cursor:pointer">
-        <div class="ordtop"><h3>${title(o)}</h3><span class="badge ${b[0]}">${b[1]}</span></div>
-        <div class="metaline">${catLine(o)?`<span>${catLine(o)}</span>`:''}<span>${PIN}<b>${esc(o.address||'')}</b></span><span>~${fmt(o.budget_rub)}</span>${cnt?`<span>${cnt}</span>`:''}</div>
+      const b=statusOf(o);
+      return `<div class="card ordcard" role="button" tabindex="0" data-open="${o.id}" style="cursor:pointer">
+        <div class="ordtop"><h3>${esc(title(o))}</h3><span class="badge ${b[0]}">${b[1]}</span></div>
+        <div class="metaline">${catLine(o)?`<span>${catLine(o)}</span>`:''}<span>${PIN}<b>${esc(o.address||'')}</b></span><span>${budget(o)}</span></div>
       </div>`;
     }).join('');
     $('#zListItems').querySelectorAll('[data-open]').forEach(c=>c.onclick=()=>openOrder(c.dataset.open));
@@ -95,47 +103,25 @@
 
   function masterRow(off){
     const mst=off.master||{};
-    const stars='★★★★★'.slice(0,Math.round(mst.rating_avg||5))+'☆☆☆☆☆'.slice(0,5-Math.round(mst.rating_avg||5));
-    const vf=mst.verified?'<span class="verif"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span>':'';
-    // нажатие на карточку открывает анкету мастера (кнопка «Выбрать» — отдельно)
-    return `<div class="offer" data-mprof="${mst.id||''}" data-offer="${off.id}" style="cursor:pointer">
-      <div class="av">${esc((mst.name||'М').slice(0,1))}</div>
-      <div><div class="nm">${esc(mst.name||'Мастер')} ${vf}</div>
-        <div class="stars">${stars} <span style="color:var(--muted)">${(mst.rating_avg||5).toFixed(1)}</span></div>
-        <div class="rline">${off.note?esc(off.note)+' · ':''}Анкета ›</div></div>
-      <div class="oprice"><div class="v">${fmt(off.price_rub)}</div>
-        <button class="btn navy" style="width:auto;margin:6px 0 0;padding:7px 14px;font-size:13px" data-choose="${off.id}">Выбрать</button></div>
-    </div>`;
+    const reviews=countWord(mst.reviews_count||0,'отзыв','отзыва','отзывов');
+    const exp=mst.experience_years>0?' · Опыт '+yearsWord(mst.experience_years):'';
+    const when=off.can_start_at?visitFormat.format(new Date(off.can_start_at)):'По договорённости';
+    return `<article class="card dm-section dm-offer" data-mprof="${mst.id}" data-offer="${off.id}">
+      <div class="dm-person">
+        <div class="av">${mst.photo_url?`<img src="${esc(mst.photo_url)}" alt="">`:esc((mst.name||'М').slice(0,1))}</div>
+        <div><strong>${esc(mst.name||'Мастер')} ${mst.verified?VERIF:''}</strong>
+          <div class="dm-sub"><b>★ ${Number(mst.rating_avg||5).toFixed(1).replace('.',',')}</b> · ${reviews}${exp}</div></div>
+      </div>
+      <div class="dm-pair"><div><small>Цена</small><strong>${fmt(off.price_rub)}</strong></div>
+        <div><small>Выезд по Якутску</small><b>${when}</b></div></div>
+      ${off.note?`<p>${esc(off.note)}</p>`:''}
+      <button class="dm-link">Посмотреть работы мастера →</button>
+      <button class="btn primary" data-choose="${off.id}">Выбрать мастера</button>
+    </article>`;
   }
 
   // ---- Анкета мастера (публичная часть; макет — reference/mockup.html, masterprofile) ----
-  const yearsWord=n=>{const t=n%100,u=n%10;return n+' '+((t>10&&t<15)?'лет':u===1?'год':(u>1&&u<5)?'года':'лет');};
-  function profileHtml(m,offerId){
-    const experience=Number(m.experience_years);
-    const ini=String(m.name||'М').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'М';
-    const av=m.photo_url
-      ?`<div class="pav" style="background-image:url('${esc(m.photo_url)}');background-size:cover;background-position:center"></div>`
-      :`<div class="pav">${esc(ini)}</div>`;
-    const skills=(m.categories||[]).concat(m.has_tools?['Свой инструмент']:[],m.has_car?['Есть автомобиль']:[]);
-    const pf=(m.portfolio||[]).map(p=>`<div class="pf" style="background-image:url('${esc(p.photo_url)}');background-size:cover;background-position:center"></div>`).join('');
-    const rv=(m.reviews||[]).map(r=>`<div class="review"><div class="rvtop"><span class="who">${esc(r.who)}</span><span class="stars">${'★'.repeat(r.rating||0)}${'☆'.repeat(5-(r.rating||0))}</span></div>${r.text?`<p>${esc(r.text)}</p>`:''}</div>`).join('');
-    return `<div class="profhead">${av}<div>
-        <h3>${esc(m.name||'Мастер')} ${m.verified?VERIF:''}</h3>
-        ${m.about?`<div class="pm">${esc(m.about)}</div>`:''}
-      </div></div>
-      <div class="pad">
-        <div class="statgrid">
-          <div class="stat"><div class="n">${Number(m.rating_avg||5).toFixed(1)}</div><div class="l">рейтинг</div></div>
-          <div class="stat"><div class="n">${experience>0?yearsWord(experience):'—'}</div><div class="l">опыт</div></div>
-        </div>
-        ${skills.length?`<div class="eyebrow" style="margin-top:6px">Что умеет</div><div class="skills">${skills.map(s=>`<span class="skill">${esc(s)}</span>`).join('')}</div>`:''}
-        <div class="eyebrow">Портфолио</div>
-        ${pf?`<div class="portfolio">${pf}</div>`:'<p class="note">Мастер пока не добавил фото работ.</p>'}
-        <div class="eyebrow">Отзывы</div>
-        ${rv?`<div class="card" style="padding:2px 14px">${rv}</div>`:'<p class="note">Отзывов пока нет.</p>'}
-        ${offerId?`<button class="btn primary" style="margin-top:16px" data-choose-prof="${esc(offerId)}">Выбрать этого мастера</button>`:''}
-      </div>`;
-  }
+  const {profileHtml,yearsWord}=window.dmProfile;
   async function openProfile(mid,offerId){
     const body=$('#mProfBody');
     try{
@@ -158,22 +144,18 @@
 
   function openOrder(id){
     current=(data.orders||[]).find(o=>o.id==id);if(!current)return;
-    const o=current, b=bStatus[o.status]||['b-new',o.status];
-    $('#zOrderHead').innerHTML=`<div class="ordtop" style="margin-bottom:8px"><h2 class="sc">${title(o)}</h2><span class="badge ${b[0]}">${b[1]}</span></div>
-      <div class="metaline">${catLine(o)?`<span>${catLine(o)}</span>`:''}<span>${PIN}<b>${esc(o.address||'')}</b></span><span>~${fmt(o.budget_rub)}</span></div>`;
+    const o=current, b=statusOf(o);
+    $('#zOrderHead').innerHTML=`<div class="ordtop" style="margin-bottom:8px"><h2 class="sc">${esc(title(o))}</h2><span class="badge ${b[0]}">${b[1]}</span></div>
+      <div class="metaline">${catLine(o)?`<span>${catLine(o)}</span>`:''}<span>${PIN}<b>${esc(o.address||'')}</b></span><span>${budget(o)}</span></div>`;
     let html='';
     if(o.status==='open'){
       const offers=o.offers||[];
       if(offers.length){
-        html+='<div class="eyebrow">Откликнулись мастера</div><div class="card" style="margin-bottom:12px">'+offers.map(masterRow).join('')+'</div>';
+        html+=offers.map(masterRow).join('');
       }else{
         html+='<div class="callout" style="margin-top:14px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Заявка отправлена мастерам. Отклики появятся здесь — придёт уведомление.</div>';
       }
       html+='<button class="btn ghost" id="zCancelBtn" style="margin-top:10px">Отменить заявку</button>';
-      if(crossSellFor(o))html+=`<div class="card" style="padding:14px;margin-top:16px">
-        <div class="ordtop" style="margin-bottom:4px"><h3>Подключить посудомойку или стиральную?</h3></div>
-        <p class="lead" style="margin:0 0 4px">Оставьте заявку сантехнику. Имя, телефон и адрес уже заполнены.</p>
-        <button class="btn ghost" id="zCrossBtn" style="margin-top:8px">Заявка сантехнику →</button></div>`;
     }else if(o.deal){
       const d=o.deal, mst=d.master||{}, vf=mst.verified?VERIF:'';
       html+='<div class="eyebrow">Ваш мастер</div>';
@@ -199,6 +181,10 @@
       }
       if(o.scheduled_at)html+='<p class="note">Выезд: <b>'+esc(visitFormat.format(new Date(o.scheduled_at)))+' (Якутск)</b></p>';
       html+=tracker(o.status);
+      if(crossSellFor(o))html+=`<div class="card" style="padding:14px;margin-top:16px">
+        <div class="ordtop" style="margin-bottom:4px"><h3>Подключить посудомойку или стиральную?</h3></div>
+        <p class="lead" style="margin:0 0 4px">Оставьте заявку сантехнику. Имя, телефон и адрес уже заполнены.</p>
+        <button class="btn ghost" id="zCrossBtn" style="margin-top:8px">Заявка сантехнику →</button></div>`;
       if(o.status==='done'){
         if(o.review){html+='<div class="callout" style="background:var(--green-bg);color:var(--green);margin-top:14px">'+OK+' Спасибо за отзыв!</div>';}
         else{html+=reviewForm();}
@@ -219,10 +205,10 @@
   }
 
   // ---- Кросс-продажа: после заявки на кухню — отдельная заявка сантехнику (посудомойка, стиральная) ----
-  // Только furniture с кухней, пока заявка в поиске, и если сантехнику после неё ещё не заказывали.
+  // Только furniture с кухней, после выбора мастера, и если сантехнику после неё ещё не заказывали.
   const KITCHEN=['kitchen_mod','kitchen_proj'];
   function crossSellFor(o){
-    if(o.category!=='furniture'||o.status!=='open')return false;
+    if(o.category!=='furniture'||!['assigned','agreed','done'].includes(o.status))return false;
     if(!(o.items||[]).some(i=>KITCHEN.includes(i.id)))return false;
     return !(data.orders||[]).some(x=>x.category==='plumbing'&&x.id>o.id&&x.status!=='cancelled');
   }
@@ -251,7 +237,12 @@
     $('#rvSend').onclick=()=>jpost('/review',{order_id:current.id,rating:rvRating,text:$('#rvText').value.trim()}).then(reload);
   }
 
-  function choose(offerId){jpost('/choose',{offer_id:+offerId}).then(reload);}
+  async function choose(offerId){
+    const offer=current.offers.find(x=>x.id==offerId);
+    if(!offer)return;
+    try{await jpost('/choose',{offer_id:+offerId,price_rub:offer.price_rub});await reload();}
+    catch(e){alert(e.message);if(viewOn('mprof'))openOrder(current.id);refresh(false);}
+  }
   // Не договорились с мастером: заявка возвращается в поиск, остальные отклики сохраняются (сервер /reopen)
   async function doReopen(){
     if(!current||!confirm('Вернуть заявку в поиск?\n\nЭтот мастер будет исключён. Остальные отклики сохранятся — вы сможете выбрать другого мастера.'))return;
@@ -260,7 +251,26 @@
     catch(e){alert(e.message||'Не удалось вернуть заявку');}
     await reload();
   }
-  function doCancel(){jpost('/cancel',{order_id:current.id,reason:'клиент отменил'}).then(reload);}
+  const cancelDialog=$('#cancelDialog');
+  $('#keepOrder').onclick=()=>cancelDialog.close();
+  function doCancel(){
+    $('#cancelForm').reset();
+    $('#cancelErr').hidden=true;
+    cancelDialog.showModal();
+  }
+  $('#cancelForm').onsubmit=async e=>{
+    e.preventDefault();
+    $('#cancelConfirm').disabled=true;
+    try{
+      await jpost('/cancel',{order_id:current.id,reason:$('#cancelReason').value});
+      cancelDialog.close();
+      await reload();
+    }catch(error){
+      if(!cancelDialog.open)return alert('Обновите список заявок');
+      $('#cancelErr').textContent=error.message;
+      $('#cancelErr').hidden=false;
+    }finally{$('#cancelConfirm').disabled=false;}
+  };
   async function reload(){closePin();const id=current&&current.id;data=await zapi('');shownSig=sigOf(data);if(id)openOrder(id);else load();}
 
   // ---- модалка 4 цифр ----
@@ -309,7 +319,7 @@
         if(viewOn('zorder')&&current){
           // человек печатает или открыт диалог — не перерисовываем; shownSig не трогаем,
           // значит на следующем опросе (через 15 с) попробуем снова
-          if(!typing()&&modal.hidden){
+          if(!typing()&&modal.hidden&&!cancelDialog.open){
             const sc=document.querySelector('.screen'),top=sc?sc.scrollTop:0;   // не сбрасывать прокрутку
             openOrder(current.id);
             if(sc)sc.scrollTop=top;

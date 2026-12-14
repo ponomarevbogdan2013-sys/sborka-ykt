@@ -34,7 +34,7 @@ function stepRow(x){
   const r=document.createElement('div');r.className='calc-row';
   const unitLabel=x.unit&&x.unit!=='шт'?`<div class="unit">${x.unit}</div>`:'';
   r.innerHTML=`<div class="nm">${x.nm}${unitLabel}</div>
-  <div class="step"><button type="button" aria-label="меньше">–</button><span id="q_${x.id}">0</span><button type="button" aria-label="больше">+</button></div>`;
+  <div class="step"><button type="button" aria-label="Уменьшить — ${x.nm}">–</button><span id="q_${x.id}">0</span><button type="button" aria-label="Добавить — ${x.nm}">+</button></div>`;
   const [minus,plus]=r.querySelectorAll('button');
   minus.onclick=()=>{x.q=Math.max(0,x.q-1);$id('q_'+x.id).textContent=x.q;recalc();};
   plus.onclick=()=>{x.q++;$id('q_'+x.id).textContent=x.q;recalc();};
@@ -52,10 +52,10 @@ function renderCalc(){
       addonList.appendChild(stepRow(a));
       return;
     }
-    const r=document.createElement('div');r.className='addon';
+    const r=document.createElement('div');r.className='addon';r.setAttribute('role','checkbox');r.tabIndex=0;r.setAttribute('aria-checked','false');
     r.innerHTML=`<div class="chk"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div>
   <div class="nm">${a.nm}</div>`;
-    r.onclick=()=>{a.on=!a.on;r.classList.toggle('sel',a.on);recalc();};
+    r.onclick=()=>{a.on=!a.on;r.setAttribute('aria-checked',String(a.on));r.classList.toggle('sel',a.on);recalc();};
     addonList.appendChild(r);
   });
   const addonBlock=addonList.previousElementSibling;
@@ -83,14 +83,10 @@ function recalc(){
   let base=0;items.forEach(it=>base+=it.q*it.pr);
   let add=0,mult=1;addons.forEach(a=>{if(a.unit)add+=a.q*a.pr;else if(a.on){if(a.mult)mult=a.mult;else add+=a.pr;}});
   let low=(base+add)*mult;
-  const totalEl=$id('calcTotal'),hintEl=$id('calcHint');
-  if(low<=0){totalEl.textContent='0 ₽';hintEl.textContent=CATALOG?CATALOG[cat].emptyHint:'';lastTotal={low:0,high:0,mid:0};return;}
+  if(low<=0){lastTotal={low:0,high:0,mid:0};return;}
   let high=Math.round(low*1.2/100)*100;low=Math.round(low/100)*100;
   const mid=Math.round((low+high)/2);
   lastTotal={low,high,mid};
-  totalEl.textContent=fmt(low)+' – '+fmt(high);
-  hintEl.textContent='';
-
 }
 
 // ===== Контракт для api.js: состав заказа из калькулятора =====
@@ -104,8 +100,8 @@ window.getCalcState=()=>({
 // Загрузка прайса. window.calcReady — промис для z.js (кросс-продажа ждёт готовый калькулятор).
 window.calcReady=fetch('/catalog.json',{cache:'no-cache'})
   .then(r=>{if(!r.ok)throw new Error(r.status);return r.json();})
-  .then(c=>{CATALOG=c;cat=catFromUrl()||'furniture';renderCalc();})
-  .catch(()=>{calcList.innerHTML='<div class="calc-row"><div class="nm">Не удалось загрузить цены. Обновите страницу.</div></div>';});
+  .then(c=>{CATALOG=c;cat=catFromUrl()||'furniture';renderCalc();try{if(location.pathname==='/'&&typeof ym==='function')ym(112947838,'reachGoal','calculator_open');}catch{}})
+  .catch(()=>{calcList.innerHTML='<div class="calc-row"><div class="nm">Не удалось загрузить список работ. Обновите страницу.</div></div>';});
 
 // ===== Переключение экранов + вкладки внизу (Заявка / Заказ) =====
 const TAB_GROUP={calc:'calc',done:'calc',zlist:'order',zorder:'order',mprof:'order'};
@@ -122,7 +118,7 @@ if(cTabCalc) cTabCalc.onclick=()=>switchView('calc');
 
 const again=$id('leadAgain');
 if(again) again.onclick=()=>{
-  ['f_name','f_phone','f_address','f_date','f_time','budgetInp'].forEach(id=>{const el=$id(id);if(el)el.value='';});
+  ['f_name','f_phone','f_address','f_date','f_time'].forEach(id=>{const el=$id(id);if(el)el.value='';});
   resetPhotoPreview();
   if(CATALOG)renderCalc();
   switchView('calc');

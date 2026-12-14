@@ -42,7 +42,9 @@ export default function registerClientRoutes(app) {
     const masterById = {};
     if (ids.length) {
       const offs = (await q(
-        `SELECT f.id, f.order_id, f.price_rub, f.note, f.master_id,
+        `SELECT f.id, f.order_id, f.price_rub, f.note, f.master_id, f.can_start_at,
+                m.photo_url, m.experience_years,
+                (SELECT count(*)::int FROM reviews r WHERE r.target_type='master' AND r.target_id=m.id AND r.author_type='client' AND r.visible) AS reviews_count,
                 m.name AS m_name, m.rating_avg, m.verified
            FROM offers f JOIN masters m ON m.id = f.master_id
           WHERE f.order_id = ANY($1) AND f.status = 'active'
@@ -51,11 +53,11 @@ export default function registerClientRoutes(app) {
       )).rows;
       for (const o of offs) {
         (offersByOrder[o.order_id] ||= []).push({
-          id: Number(o.id), price_rub: o.price_rub, note: o.note,
+          id: Number(o.id), price_rub: o.price_rub, note: o.note, can_start_at: o.can_start_at,
           master: {
             id: Number(o.master_id),
             name: o.m_name, rating_avg: Number(o.rating_avg),
-            verified: o.verified,
+            verified: o.verified, photo_url: o.photo_url, experience_years: o.experience_years, reviews_count: o.reviews_count,
           },
         });
       }
@@ -188,6 +190,8 @@ export default function registerClientRoutes(app) {
     if (off.order_status !== "open" || off.status !== "active")
       return reply.code(409).send({ ok: false, error: "заявка уже не в поиске мастера" });
 
+    if (b.price_rub != null && Number(b.price_rub) !== off.price_rub)
+      return reply.code(409).send({ ok:false, error:"Мастер изменил цену. Проверьте обновлённый отклик." });
     const agreed = off.price_rub;
     const commission = Math.round((agreed * Number(off.commission_pct)) / 100);
     const partner = off.ref
@@ -196,25 +200,42 @@ export default function registerClientRoutes(app) {
     const partnerPct = partner?.commission_pct ?? null;
     const partnerCommission = partnerPct == null ? null : Math.round((agreed * Number(partnerPct)) / 100);
 
-    const assigned = await q(
-      `UPDATE orders SET status = 'assigned', assigned_master_id = $2, chosen_offer_id = $3,
-              agreed_price_rub = $4, commission_rub = $5, partner_commission_rub = $6,
-              platform_pct_at_choice = $7, partner_pct_at_choice = $8,
-              contact_revealed_at = now(), scheduled_at = NULL, agreement_reminder_at = NULL,
-              completed_at = NULL, commission_due_at = NULL, commission_paid_at = NULL
-        WHERE id = $1 AND status = 'open'`,
-      [off.order_id, off.master_id, off.id, agreed, commission, partnerCommission, off.commission_pct, partnerPct],
-    );
-    if (!assigned.rowCount)
-      return reply.code(409).send({ ok: false, error: "заявка уже не в поиске мастера" });
-    await q(`UPDATE offers SET status = 'accepted' WHERE id = $1`, [off.id]);
-    await q(`UPDATE offers SET status = 'rejected' WHERE order_id = $1 AND id <> $2 AND status = 'active'`,
-      [off.order_id, off.id]);
-    await q(
-      `INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status, note)
-       VALUES ($1,'client',$2,'open','assigned',$3)`,
-      [off.order_id, c.id, `выбран мастер, ${agreed} ₽`],
-    );
+    // Сначала блокируем заказ, затем отклик, в том же порядке, что при правке цены.
+    const db = await pool.connect();
+    try {
+      await db.query("BEGIN");
+      const open = await db.query("SELECT id FROM orders WHERE id=$1 AND status='open' FOR UPDATE", [off.order_id]);
+      const fresh = open.rowCount && await db.query(
+        "SELECT id FROM offers WHERE id=$1 AND status='active' AND price_rub=$2 FOR UPDATE", [off.id, agreed],
+      );
+      if (!fresh?.rowCount) {
+        await db.query("ROLLBACK");
+        return reply.code(409).send({ ok:false, error:"Заявка или цена изменились. Проверьте обновлённый отклик." });
+      }
+      await db.query(
+        `UPDATE orders SET status = 'assigned', assigned_master_id = $2, chosen_offer_id = $3,
+                agreed_price_rub = $4, commission_rub = $5, partner_commission_rub = $6,
+                platform_pct_at_choice = $7, partner_pct_at_choice = $8,
+                contact_revealed_at = now(), scheduled_at = NULL, agreement_reminder_at = NULL,
+                completed_at = NULL, commission_due_at = NULL, commission_paid_at = NULL
+          WHERE id = $1 AND status = 'open'`,
+        [off.order_id, off.master_id, off.id, agreed, commission, partnerCommission, off.commission_pct, partnerPct],
+      );
+      await db.query(`UPDATE offers SET status = 'accepted' WHERE id = $1`, [off.id]);
+      await db.query(`UPDATE offers SET status = 'rejected' WHERE order_id = $1 AND id <> $2 AND status = 'active'`,
+        [off.order_id, off.id]);
+      await db.query(
+        `INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status, note)
+         VALUES ($1,'client',$2,'open','assigned',$3)`,
+        [off.order_id, c.id, `выбран мастер, ${agreed} ₽`],
+      );
+      await db.query("COMMIT");
+    } catch (e) {
+      await db.query("ROLLBACK");
+      throw e;
+    } finally {
+      db.release();
+    }
     await q(
       `INSERT INTO notifications (channel, recipient_type, recipient_id, template, payload)
        VALUES ('push','master',$1,'order_assigned',jsonb_build_object('order_id',$2::bigint,'price',$3::int))`,
@@ -339,8 +360,9 @@ export default function registerClientRoutes(app) {
     if (!["open", "assigned", "agreed"].includes(o.status))
       return reply.code(409).send({ ok: false, error: "заявку уже нельзя отменить" });
 
-    await q(`UPDATE orders SET status = 'cancelled', cancelled_at = now(), cancel_reason = $2 WHERE id = $1`,
-      [o.id, clean(b.reason, 300) || "клиент отменил"]);
+    const cancelled = await q(`UPDATE orders SET status = 'cancelled', cancelled_at = now(), cancel_reason = $2
+      WHERE id = $1 AND status = $3`, [o.id, clean(b.reason, 300) || "клиент отменил", o.status]);
+    if (!cancelled.rowCount) return reply.code(409).send({ ok:false, error:"Статус изменился. Обновите заявку." });
     await q(`UPDATE offers SET status = 'expired' WHERE order_id = $1 AND status = 'active'`, [o.id]);
     await q(
       `INSERT INTO deal_events (order_id, actor_type, actor_id, from_status, to_status, note)

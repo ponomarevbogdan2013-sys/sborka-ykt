@@ -2,15 +2,16 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Дом Мастеров — кабинет мастера</title>
-<link rel="stylesheet" href="css/app.css?v=20261201j">
+<link rel="stylesheet" href="css/app.css?v=20261214a">
 <link rel="manifest" href="/manifest-m.json">
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Мастер">
+<link rel="stylesheet" href="/css/interface.css?v=20261214a">
 </head>
-<body>
+<body class="dm">
 <div class="wrap">
   <div class="stage">
     <div class="phone">
@@ -33,8 +34,8 @@
           </div>
           <h2 class="sc">Вход для мастера</h2>
           <p class="lead">Кабинет доступен по приглашению. Если вас пригласили — откройте ссылку из сообщения.</p>
-          <div class="field"><label>Телефон</label><input class="inp" id="a_phone" type="tel" placeholder="+7 ___ ___-__-__"></div>
-          <div class="field"><label>Пароль</label><input class="inp" id="a_pass" type="password" placeholder="Ваш пароль"></div>
+          <div class="field"><label for="a_phone">Телефон</label><input class="inp" id="a_phone" type="tel" placeholder="+7 ___ ___-__-__"></div>
+          <div class="field"><label for="a_pass">Пароль</label><input class="inp" id="a_pass" type="password" placeholder="Ваш пароль"></div>
           <div class="formerr" id="authErr" hidden></div>
           <button class="btn primary" id="loginBtn">Войти</button>
           <details class="agreement" id="forgotPassword">
@@ -56,10 +57,10 @@
             <span class="chip" data-authtab="register">Регистрация</span>
           </div>
           <div class="callout"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span id="acLead">Вас пригласили в Дом Мастеров. Задайте пароль — и заполним анкету.</span></div>
-          <div class="field" id="acNameWrap" hidden><label>Ваше имя</label><input class="inp" id="ac_name" type="text" autocomplete="name" placeholder="Например, Иван"></div>
-          <div class="field" id="acPhoneWrap" hidden><label>Телефон</label><input class="inp" id="ac_phone" type="tel" autocomplete="tel" placeholder="+7 ___ ___-__-__"></div>
-          <div class="field"><label>Придумайте пароль</label><input class="inp" id="ac_pass" type="password" placeholder="Минимум 6 символов"></div>
-          <div class="field"><label>Повторите пароль</label><input class="inp" id="ac_pass2" type="password"></div>
+          <div class="field" id="acNameWrap" hidden><label for="ac_name">Ваше имя</label><input class="inp" id="ac_name" type="text" autocomplete="name" placeholder="Например, Иван"></div>
+          <div class="field" id="acPhoneWrap" hidden><label for="ac_phone">Телефон</label><input class="inp" id="ac_phone" type="tel" autocomplete="tel" placeholder="+7 ___ ___-__-__"></div>
+          <div class="field"><label for="ac_pass">Придумайте пароль</label><input class="inp" id="ac_pass" type="password" placeholder="Минимум 6 символов"></div>
+          <div class="field"><label for="ac_pass2">Повторите пароль</label><input class="inp" id="ac_pass2" type="password"></div>
           <div class="field"><label>Что делаете</label><div class="chips catchips"></div></div>
           <div class="formerr" id="acErr" hidden></div>
           <button class="btn primary" id="activateBtn">Продолжить</button>
@@ -88,7 +89,8 @@
           <div class="tgbar-sub"><span class="back" id="offerBack" style="cursor:pointer;color:var(--navy);font-weight:700">‹ назад</span></div>
           <h2 class="sc" id="offerTitle">Отклик на заявку</h2>
           <div class="card ordcard" id="offerOrder" style="margin:10px 0 16px"></div>
-          <div class="field"><label>Ваша цена, ₽</label><input class="inp" id="o_price" inputmode="numeric" placeholder="15 000"></div>
+          <p class="dm-sub" id="offerLimit"></p>
+          <div class="field"><label for="o_price">Ваша цена, ₽</label><input class="inp" aria-describedby="offerLimit" id="o_price" inputmode="numeric" placeholder="15 000"></div>
           <div class="field"><label id="offerWhenLabel">Когда можете приехать</label>
             <div class="date-time-fields" role="group" aria-labelledby="offerWhenLabel">
               <div>
@@ -101,7 +103,7 @@
               </div>
             </div>
           </div>
-          <div class="field"><label>Комментарий (необязательно)</label><input class="inp" id="o_note" placeholder="свой инструмент · за 2 часа · + вывоз старой"></div>
+          <div class="field"><label for="o_note">Комментарий (необязательно)</label><input class="inp" id="o_note" placeholder="свой инструмент · за 2 часа · + вывоз старой"></div>
           <div class="formerr" id="offerErr" hidden></div>
           <button class="btn primary" id="offerSend">Отправить отклик</button>
         </div>
@@ -125,22 +127,19 @@
             </div>
           </div>
 
-          <div class="eyebrow">Ваша ссылка для клиентов</div>
-          <div class="card" style="padding:14px;margin-bottom:6px;display:flex;gap:14px;align-items:center;flex-wrap:wrap">
-            <img id="p_qr" alt="QR-код на сайт Дома Мастеров" width="104" height="104" style="border-radius:10px;flex:none">
-            <div style="flex:1;min-width:170px">
-              <p class="lead" style="margin:0 0 8px" id="p_refLead">Покажите QR клиенту или отправьте ссылку — он попадёт на сайт Дома Мастеров.</p>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn ghost" id="refCopyBtn" style="width:auto;margin:0">Скопировать ссылку</button>
-                <button class="btn ghost" id="refShareBtn" style="width:auto;margin:0" hidden>Поделиться</button>
-              </div>
-            </div>
+          <div class="card dm-section">
+            <b id="profilePercent"></b>
+            <progress id="profileProgress" max="6" aria-labelledby="profilePercent"></progress>
+            <div class="dm-sub" id="profileMissing"></div>
+            <button type="button" id="previewProfile" class="dm-link">Как видит клиент →</button>
           </div>
-          <p class="phnote" id="p_refCount" style="margin:0 0 14px">Переходов по ссылке: 0</p>
-
-          <div class="field"><label>Имя и фамилия</label><input class="inp" id="p_name" placeholder="Айсен Сергеев"></div>
-          <div class="field"><label>О себе (коротко)</label><input class="inp" id="p_about" placeholder="Собираю мебель 6 лет, кухни и шкафы-купе"></div>
-          <div class="field"><label>Опыт, лет</label><input class="inp" id="p_exp" inputmode="numeric"></div>
+          <dialog class="dm-dialog" id="previewDialog" aria-label="Предпросмотр анкеты">
+            <form method="dialog"><button class="dm-link">‹ К редактированию</button></form>
+            <div id="profileContent"></div>
+          </dialog>
+          <div class="field"><label for="p_name">Имя и фамилия</label><input class="inp" id="p_name" placeholder="Айсен Сергеев"></div>
+          <div class="field"><label for="p_about">О себе (коротко)</label><input class="inp" id="p_about" placeholder="Собираю мебель 6 лет, кухни и шкафы-купе"></div>
+          <div class="field"><label for="p_exp">Опыт, лет</label><input class="inp" id="p_exp" inputmode="numeric"></div>
 
           <div class="field"><label>Что делаете</label><div class="chips catchips" id="p_cats"></div></div>
 
@@ -163,6 +162,19 @@
           <label class="btn ghost" style="margin-top:10px;cursor:pointer;text-align:center">
             <input type="file" id="p_portUpload" accept="image/*" multiple hidden>+ Добавить фото работ
           </label>
+
+          <div class="eyebrow">Ваша ссылка для клиентов</div>
+          <div class="card" style="padding:14px;margin-bottom:6px;display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+            <img id="p_qr" alt="QR-код на сайт Дома Мастеров" width="104" height="104" style="border-radius:10px;flex:none">
+            <div style="flex:1;min-width:170px">
+              <p class="lead" style="margin:0 0 8px" id="p_refLead">Покажите QR клиенту или отправьте ссылку — он попадёт на сайт Дома Мастеров.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn ghost" id="refCopyBtn" style="width:auto;margin:0">Скопировать ссылку</button>
+                <button class="btn ghost" id="refShareBtn" style="width:auto;margin:0" hidden>Поделиться</button>
+              </div>
+            </div>
+          </div>
+          <p class="phnote" id="p_refCount" style="margin:0 0 14px">Переходов по ссылке: 0</p>
 
           <div class="eyebrow">Документы для «Проверен»</div>
           <p class="note" style="text-align:left;margin:0 0 8px">Паспорт и справка о самозанятости/ИП. Проверим и поставим бейдж доверия.</p>
@@ -192,9 +204,10 @@
     </div>
   </div>
 </div>
+<script src="/js/profile.js?v=20261214a"></script>
 <script src="js/ptr.js"></script>
-<script src="js/m.js?v=20261207b"></script>
+<script src="js/m.js?v=20261214a"></script>
 <script src="js/push.js"></script>
-<script src="js/pwa.js"></script>
+<script src="js/pwa.js?v=20261214a"></script>
 </body>
 </html>

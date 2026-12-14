@@ -87,8 +87,9 @@
   .daily-table th:first-child,.daily-table td:first-child{text-align:left}
   details.daily-details summary{min-height:44px;padding:12px 0}
 </style>
+<link rel="stylesheet" href="/css/interface.css?v=20261214a">
 </head>
-<body>
+<body class="dm">
 <div class="adm">
   <div class="top">
     <h1>Дом Мастеров · админка</h1>
@@ -225,7 +226,8 @@ function orderDetails(o,reload){
     h('div',{class:'sub'},'Адрес: ',o.address||'—',o.district&&` (${o.district})`),
     h('div',{class:'sub'},'Заказ: ',h('b',null,items||'—'),addons&&` · допы: ${addons}`),
     photoStrip(o.photos),
-    h('div',{class:'sub'},`Бюджет клиента ${rub(o.budget_rub)}`,o.calc_low&&` · расчёт ${rub(o.calc_low)}–${rub(o.calc_high)}`,o.ref&&` · партнёр ${o.ref}`),
+    h('div',{class:'sub'},o.budget_rub>0?`Бюджет клиента ${rub(o.budget_rub)}`:'Бюджет не указан',o.calc_low&&` · расчёт ${rub(o.calc_low)}–${rub(o.calc_high)}`,o.ref&&` · партнёр ${o.ref}`),
+    o.cancel_reason&&h('div',{class:'sub'},'Причина отмены · ',o.cancel_reason),
     o.comment&&h('div',{class:'sub'},'Комментарий: «',o.comment,'»'),
     o.master_name&&h('div',{class:'sub'},'Мастер: ',h('b',null,o.master_name),` ${tel(o.master_phone)} · сумма `,h('span',{class:'sum'},rub(o.agreed_price_rub)),
       o.partner_commission_rub?` · партнёру ${rub(o.partner_commission_rub)}`:''),
@@ -285,7 +287,7 @@ function restoreControl(o){
     try{
       await api('/api/admin/orders/'+o.id+'/restore',{method:'POST',body:JSON.stringify({stage})});
       if(stage==='new'&&state.ordersMaster===orderMasterId(o))state.ordersMaster='all';
-      state.ordersArchive=false;
+      state.ordersArchive=false;state.lane=stage;
       await orders();
       view.querySelector('[data-stage="'+stage+'"]')?.scrollIntoView({block:'nearest',inline:'start'});
     }catch(error){err(error.message);button.disabled=false;}
@@ -293,6 +295,10 @@ function restoreControl(o){
 }
 function orderTicket(o){
   const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
+  const age=(Date.now()-Date.parse(o.status==='assigned'?(o.contact_revealed_at||o.created_at):o.created_at))/3600000;
+  const stalled=o.status==='assigned'&&age>=1?'Нет договорённости больше часа':
+    o.status==='open'&&age>=(o.offers.some(f=>f.status==='active')?6:2)?'В поиске '+dur(age*60):
+    o.status==='agreed'&&o.scheduled_at&&Date.parse(o.scheduled_at)<Date.now()-86400000?'Проверьте выполнение':'';
   const waiting=o.board_stage==='commission';
   const canMarkPayment=o.status==='done'&&o.commission_rub>0&&!o.commission_paid_at;
   const payment=canMarkPayment&&h('div',{class:'acts'},
@@ -303,9 +309,12 @@ function orderTicket(o){
   return h('article',{class:'card order-ticket'},
     h('details',null,
       h('summary',null,`#${o.id} · ${items||catName(o.category)}`,
-        h('div',{class:'sub'},h('span',{class:'badge '+(BADGE[o.status]||'b-bad')},dealStatus(o)||o.status)),
+        h('div',{class:'sub'},h('span',{class:'badge '+(o.status==='open'&&o.offers.some(f=>f.status==='active')?'b-prog':BADGE[o.status]||'b-bad')},dealStatus(o)||o.status)),
         h('div',{class:'sub'},[o.name,o.master_name,catName(o.category)].filter(Boolean).join(' · ')),
         h('div',{class:'sub'},o.scheduled_at?'Выезд '+fmt(o.scheduled_at):fmt(o.created_at)),
+        stalled&&h('div',{class:'dm-urgent'},stalled),
+        o.agreed_price_rub!=null&&h('div',{class:'sub'},'Заказ '+rub(o.agreed_price_rub)),
+        o.board_stage!=='commission'&&!canMarkPayment&&o.commission_rub!=null&&h('div',{class:'sum'},'Комиссия '+rub(o.commission_rub)),
         paymentLabel&&h('div',{class:'sum'},paymentLabel)),
       orderDetails(o,orders)),
     payment,inArchive(o)&&restoreControl(o));
@@ -313,9 +322,14 @@ function orderTicket(o){
 const orderMasterId=o=>o.assigned_master_id==null?'none':String(o.assigned_master_id);
 const masterCollator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
 async function orders(){
-  const {orders:all}=await api('/api/admin/orders-full');
+  const {orders:all}=await api('/api/admin/orders-full'+(state.orderNumber?'?id='+encodeURIComponent(state.orderNumber):''));
+  if(state.findLane){
+    const hit=all.find(o=>String(o.id)===state.orderNumber);
+    if(hit){state.ordersArchive=inArchive(hit);state.lane=inArchive(hit)?null:hit.board_stage;}
+    state.findLane=false;
+  }
   const cf=state.cat||'all', archive=Boolean(state.ordersArchive), ord=state.oord||'new';
-  const inCategory=all.filter(o=>cf==='all'||o.category===cf);
+  const inCategory=all.filter(o=>(cf==='all'||o.category===cf)&&(!state.orderNumber||String(o.id)===state.orderNumber));
   const inView=inCategory.filter(o=>inArchive(o)===archive);
   const orderCounts=new Map();
   for(const order of inView){
@@ -350,14 +364,30 @@ async function orders(){
     }
     return ord==='old'?t(a)-t(b):t(b)-t(a);
   });
+  const selected=state.lane||ORDER_LANES.find(([stage])=>list.some(o=>o.board_stage===stage))?.[0]||'new';
+  const laneTabs=h('div',{class:'lane-tabs'},ORDER_LANES.map(([stage,title])=>{
+    const n=list.filter(o=>o.board_stage===stage).length;
+    return h('button',{class:'chip'+(selected===stage?' on':''),'aria-pressed':String(selected===stage),
+      onclick:()=>{state.lane=stage;orders();}},stage==='commission'?'К оплате':title,' · ',n);
+  }));
+  const search=h('input',{class:'inp',inputmode:'numeric',type:'search',placeholder:'№ заявки','aria-label':'Номер заявки',value:state.orderNumber||''});
+  const searchForm=h('form',{class:'tools',onsubmit:e=>{
+    e.preventDefault();
+    state.orderNumber=search.value.replace(/\D/g,'');
+    if(state.orderNumber){
+      state.findLane=true;state.cat='all';state.ordersMaster='all';
+    }
+    state.filtersOpen=false;orders();
+  }},search,h('button',{class:'chip'},'Найти'));
+  const filtersN=[cf!=='all',masterFilter!=='all',ord!=='new',state.orderNumber].filter(Boolean).length;
   const priorScroll=view.querySelector('.orders-board')?.scrollLeft||0;
   const board=h('div',{class:'orders-board',tabindex:'0','aria-label':'Доска заказов'},
     ORDER_LANES.map(([stage,title])=>{
       const cards=list.filter(o=>o.board_stage===stage);
-      const heading=stage==='work'?h('span',null,title,' / ',
-        h('strong',{class:'sum',title:'Общая комиссия по заявкам в работе'},
+      const heading=stage!=='new'?h('span',null,title,' / ',
+        h('strong',{class:'sum',title:'Общая комиссия по заявкам в этом столбце'},
           rub(cards.reduce((total,order)=>total+Number(order.commission_rub??0),0)))):title;
-      return h('section',{class:'orders-lane','data-stage':stage},
+      return h('section',{class:'orders-lane'+(selected===stage?' selected':''),'data-stage':stage},
         h('h2',null,heading,h('span',{class:'lane-count'},cards.length)),
         cards.length?cards.map(orderTicket):h('div',{class:'empty'},'Нет заявок'));
     }));
@@ -366,11 +396,19 @@ async function orders(){
     h('div',{class:'chips'},
       h('button',{type:'button',class:'chip'+(!archive?' on':''),onclick:()=>{state.ordersArchive=false;orders();}},`Доска (${count(o=>!inArchive(o))})`),
       h('button',{type:'button',class:'chip'+(archive?' on':''),onclick:()=>{state.ordersArchive=true;orders();}},`Архив (${count(inArchive)})`)),
+    h('details',{class:'board-filters',open:state.filtersOpen||false,ontoggle:e=>{if(e.target.isConnected)state.filtersOpen=e.target.open;}},
+      h('summary',null,'Фильтры и поиск',filtersN?' · '+filtersN:'',state.orderNumber?' · №'+state.orderNumber:''),
+      searchForm,
     h('div',{class:'chips'},[['all','Все категории'],...Object.keys(CAT).map(c=>[c,catName(c)])].map(([k,l])=>
       h('button',{type:'button',class:'chip'+(cf===k?' on':''),onclick:()=>{state.cat=k;orders();}},l))),
     h('div',{class:'tools'},masterSelect,[['new','Сначала новые'],['old','Сначала старые'],['master','По мастерам']].map(([k,l])=>
       h('button',{type:'button',class:'chip'+(ord===k?' on':''),onclick:()=>{state.oord=k;orders();}},l)),
-      h('button',{class:'btn ghost',style:'width:auto;margin:0;min-height:44px',onclick:orders},'Обновить')),
+      h('button',{class:'btn ghost',style:'width:auto;margin:0;min-height:44px',onclick:orders},'Обновить'),
+      h('button',{type:'button',class:'chip',onclick:()=>{
+        Object.assign(state,{cat:'all',ordersMaster:'all',orderNumber:'',oord:'new',lane:null,filtersOpen:false});orders();
+      }},'Сбросить'))),
+    state.orderNumber&&!all.length&&h('p',{class:'dm-urgent'},'Заявка не найдена'),
+    !archive&&laneTabs,
     archive?(list.length?list.map(orderTicket):h('div',{class:'empty'},'Архив пуст')):board);
   if(!archive)board.scrollLeft=priorScroll;
 }
@@ -445,7 +483,8 @@ async function masters(){
       h('div',{class:'acts'},
         m.invite_token&&h('button',{type:'button',class:'btn primary',onclick:()=>{state.openInvite=state.openInvite===m.id?null:m.id;masters();}},state.openInvite===m.id?'Скрыть ссылку и QR':'Ссылка и QR'),
         h('button',{class:'btn ghost',onclick:()=>{state.master=m.id;state.order=null;setTab('journal');}},'Его действия'),
-        h('button',{type:'button',class:'btn '+(m.messenger_off?'navy':'ghost'),onclick:async()=>{
+        h('details',{class:'master-actions'},h('summary',null,'Управление мастером'),
+        h('div',{class:'acts'},h('button',{type:'button',class:'btn '+(m.messenger_off?'navy':'ghost'),onclick:async()=>{
           const off=!m.messenger_off;
           if(!confirm(off?`Отключить мастеру ${m.name} сообщения в WhatsApp и MAX?\nНовые заявки он будет видеть в ленте и по пушам.`:`Включить мастеру ${m.name} сообщения в WhatsApp и MAX?`))return;
           try{await api(`/api/admin/masters/${m.id}/messenger`,{method:'POST',body:JSON.stringify({off})});masters();}catch(x){err(x.message);}
@@ -460,7 +499,7 @@ async function masters(){
           const to=m.status==='suspended'?'active':'suspended';
           if(!confirm(to==='suspended'?`Заблокировать мастера ${m.name}? Он перестанет видеть заявки.`:`Разблокировать ${m.name}?`))return;
           try{await api(`/api/admin/masters/${m.id}/status`,{method:'POST',body:JSON.stringify({status:to})});masters();}catch(x){err(x.message);}
-        }},m.status==='suspended'?'Разблокировать':'Заблокировать'))),
+        }},m.status==='suspended'?'Разблокировать':'Заблокировать'))))),
       m.invite_token&&state.openInvite===m.id&&inviteCard({title:`Приглашение для ${m.name}`,url:jn.base+'/m?invite='+m.invite_token,file:`sborka-invite-master-${m.id}.png`,
         hello:`${m.name}, приглашаю вас в Дом Мастеров — заявки на сборку мебели, установку дверей и сантехнику в Якутске.`,
         note:'Ссылка одноразовая: перестанет работать, как только мастер зайдёт по ней и задаст пароль.'}),
@@ -616,17 +655,18 @@ const LIM={no:[2,12],pick:[6,24],stall:[24,72]};
 function waitBadge(since,lim){
   const m=(Date.now()-new Date(since))/60000, hr=m/60;
   const lvl=hr>=lim[1]?2:hr>=lim[0]?1:0;
-  return h('span',{class:'badge '+(lvl?'b-new':'b-prog'),style:lvl===2?'outline:2px solid var(--amber-ink)':null},(lvl===2?'СРОЧНО · ':'')+'ждёт '+dur(m));
+  return h('span',{class:'badge '+(lvl?'danger':'b-prog')},(lvl===2?'СРОЧНО · ':'')+'ждёт '+dur(m));
 }
 function orderRow(o,lim,extra){
   const ph=tel(o.phone);
   return h('div',{class:'card row'},
     h('div',{class:'hd'},h('div',{class:'tt'},`#${o.id} · ${o.name||'клиент'} `,ph&&h('a',{class:'lnk',href:'tel:'+ph},ph)),waitBadge(o.since,lim)),
-    h('div',{class:'sub'},fmt(o.created_at),o.address&&` · ${o.address}`,` · бюджет ${rub(o.budget_rub)}`,extra),
+    h('div',{class:'sub'},fmt(o.created_at),o.address&&` · ${o.address}`,o.budget_rub>0?` · бюджет ${rub(o.budget_rub)}`:' · Бюджет не указан',extra),
     photoStrip(o.photos),
     h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки')));
 }
 function attnGroup(title,hint,rows,lim,extraFn){
+  if(!rows.length)return null;
   return h('div',null,
     h('div',{class:'grp'},h('b',null,title),h('span',{class:'cnt'+(rows.length?' hot':'')},rows.length)),
     h('div',{class:'sub',style:'margin:0 0 6px'},hint),
@@ -640,6 +680,7 @@ function funnelRow(name,n,base,prev,first){
     h('div',{class:'trk'},h('div',{class:'bar',style:`width:${w}%`}),h('div',{class:'val'},`${n} · ${pct(n,base)}`)));
 }
 function dayChart(rows,title,value,units){
+  if(!rows.length)return h('div',{class:'sub'},title+' · нет данных');
   const max=Math.max(...rows.map(value));
   const plot=h('div',{class:'plot'});
   const tip=h('div',{class:'tip',hidden:true});
@@ -670,34 +711,46 @@ async function dash(){
   const d=await api('/api/admin/dashboard?days='+state.days);
   const k=d.kpi,f=d.funnel,fa=d.fate,at=d.attention,qr=d.partner_qr;
   const comTxt=(d.by_category||[]).map(c=>`${catName(c.code).toLowerCase()} ${num1(c.commission_pct)}%`).join(', ');
-  const chips=h('div',{class:'chips',style:'margin-bottom:6px'},[[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'Всё время']].map(([v,l])=>
+  const chips=h('div',{class:'chips',style:'margin-bottom:6px'},[[1,'Сегодня'],[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'Всё время']].map(([v,l])=>
     h('button',{type:'button',class:'chip'+(state.days===v?' on':''),onclick:()=>{state.days=v;setTab('dash');}},l)));
+  const cash=d.payments,goal=100000;
   const hot=at.no_offers.length+at.not_chosen.length+at.stalled.length;
   const fateRows=[['Выполнены',fa.done],['В работе у мастера',fa.in_work],['Ещё ищут мастера',fa.open],
     ['Отменены до выбора мастера',fa.cancelled_before],['Отменены после выбора мастера',fa.cancelled_after],['Истекли без сделки',fa.expired]];
   show(
     chips,
-    h('div',{class:'okline',style:'padding:2px 0 6px'},'Список действующих заявок — на вкладке «Заказы и отклики»: ',h('a',{class:'lnk',onclick:()=>setTab('orders')},'открыть')),
-    h('div',{class:'eyebrow',style:'margin-top:22px'},'Требует внимания сейчас'),
+    h('div',{class:'kgrid'},
+      tile('Доход сервиса',rub(cash.received-cash.partner_share),'после доли партнёров, до расходов','hero'),
+      tile('Комиссия получена',rub(cash.received),'по дате отметки об оплате'),
+      tile('Доля партнёров',rub(cash.partner_share),'из полученной комиссии')),
+    h('div',{class:'card row'},
+      h('div',{class:'hd'},h('b',null,'Доход за текущий месяц'),h('b',{class:'sum'},rub(cash.month_net)+' из '+rub(goal))),
+      h('progress',{value:Math.max(0,cash.month_net),max:goal,'aria-label':'Месячная цель'}),
+      h('div',{class:'sub'},Math.round(1000*cash.month_net/goal)/10+'% · по оплатам с начала месяца, Якутск')),
+    h('div',{class:'kgrid'},
+      tile('К получению сейчас',rub(cash.outstanding),'выполнено, комиссия не получена'),
+      tile('В работе сейчас',rub(cash.forecast),'ожидаемый доход после доли партнёров'),
+      tile('Заявки за период',f.created,'Сделок · '+f.deal+' · Выполнено · '+f.done)),
+    h('div',{class:'eyebrow',style:'margin-top:22px'},'Требует внимания сейчас · '+hot),
     hot?null:h('div',{class:'card row'},h('div',{class:'tt'},'Всё спокойно'),h('div',{class:'sub'},'Нет заявок без откликов, клиентов без выбора и зависших сделок.')),
-    attnGroup('Заявка без откликов','Мастера ещё не ответили ни на одну цену. Стоит позвонить мастерам или клиенту.',at.no_offers,LIM.no,()=>''),
+    attnGroup('Заявка без откликов','Пока никто не откликнулся. Стоит позвонить мастерам или клиенту.',at.no_offers,LIM.no,()=>''),
     attnGroup('Есть отклики, клиент не выбрал','Клиент видит цены, но не выбрал мастера — можно напомнить.',at.not_chosen,LIM.pick,
       o=>` · откликов: ${o.n_offers}, от ${rub(o.min_price)}`),
     attnGroup('Сделка зависла','Мастер назначен, но больше суток нет новых статусов.',at.stalled,LIM.stall,
       o=>` · ${STATUS[o.status]||o.status} · мастер ${o.master_name||'—'} ${tel(o.master_phone)} · ${rub(o.agreed_price_rub)}`),
 
 
-    h('div',{class:'eyebrow',style:'margin-top:22px'},`Деньги · ${d.period.days?'последние '+d.period.days+' дн.':'за всё время'}`),
+    h('div',{class:'eyebrow',style:'margin-top:22px'},`По дате создания заявки · ${d.period.days===1?'сегодня':d.period.days?'последние '+d.period.days+' дн.':'за всё время'}`),
     h('div',{class:'kgrid'},
-      tile('Моя прибыль',rub(k.profit_done),k.profit_work?`ещё ${rub(k.profit_work)} ждём по заказам в работе`:'по выполненным заказам','hero'),
-      tile('Моя прибыль, % от оборота',k.profit_pct==null?'—':num1(k.profit_pct)+'%','комиссия платформы минус доля партнёров','hero'),
+      tile('Начислено сервису',rub(k.profit_done),k.profit_work?`ещё ${rub(k.profit_work)} ждём по заказам в работе`:'по выполненным заказам','hero'),
+      tile('Доля сервиса от оборота',k.profit_pct==null?'—':num1(k.profit_pct)+'%','комиссия платформы минус доля партнёров','hero'),
       tile('Оборот выполненных',rub(k.gmv_done),k.gmv_work?`ещё ${rub(k.gmv_work)} в работе`:'сумма чеков мастеров'),
       tile('Средний чек',k.avg_check==null?'—':rub(k.avg_check),k.deals_n?`по ${plural(k.deals_n,['сделке','сделкам','сделкам'])}`:'сделок пока нет')),
 
     h('div',{class:'eyebrow',style:'margin-top:22px'},'По категориям'),
     h('div',{class:'card row'},(d.by_category||[]).map(c=>h('div',{class:'off'},
       h('span',null,h('b',null,catName(c.code)),` · комиссия ${num1(c.commission_pct)}% · заявок ${c.orders}, выполнено ${c.done}`),
-      h('span',null,'оборот ',h('span',{class:'sum'},rub(c.gmv_done)),' · прибыль ',h('span',{class:'sum'},rub(c.profit_done)),
+      h('span',null,'оборот ',h('span',{class:'sum'},rub(c.gmv_done)),' · начислено ',h('span',{class:'sum'},rub(c.profit_done)),
         (c.gmv_work||c.profit_work)?` · в работе ${rub(c.gmv_work)} / ${rub(c.profit_work)}`:'')))),
 
     h('div',{class:'eyebrow',style:'margin-top:22px'},'Воронка заявок'),
@@ -730,7 +783,7 @@ async function dash(){
     h('details',{class:'how'},h('summary',null,'Как считаем'),
       h('p',null,'Показатели по заявкам считаются по дате их создания. Спам не учитывается. Сутки — по времени Якутска.'),
       h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
-      h('p',null,`Моя прибыль = комиссия платформы минус доля партнёра по выполненным заказам. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент прибыли считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят — это прибыль до расходов.`),
+      h('p',null,`Начислено сервису по выполненным заказам за вычетом доли партнёра, включая ещё не оплаченные комиссии. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент сервиса считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят.`),
       h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён. Блок «Требует внимания» показывает состояние прямо сейчас и от периода не зависит; пороги «ждёт долго» — 2 и 12 ч для заявок без откликов, 6 и 24 ч для невыбранных, 24 и 72 ч для зависших сделок.')));
 }
 

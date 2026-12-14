@@ -94,12 +94,13 @@ export default function registerAdminRoutes(app) {
   });
 
   // Заказы с полным списком откликов — видно, кто на что откликнулся, по какой цене, кого выбрали.
-  app.get("/api/admin/orders-full", { onRequest: app.basicAuth }, async () => {
+  app.get("/api/admin/orders-full", { onRequest: app.basicAuth }, async (req) => {
+    const searchId = /^\d{1,17}$/.test(req.query?.id) ? req.query.id : null;
     const r = await q(
       `SELECT o.id, o.created_at, o.name, o.phone, o.address, o.district, o.status, o.budget_rub, o.category,
               o.calc_low, o.calc_high, o.agreed_price_rub, ${ORDER_COMMISSION} AS commission_rub,
               o.commission_override_rub, o.partner_commission_rub, o.ref, o.photos,
-              o.preferred_date, o.preferred_time, o.scheduled_at, o.comment, o.addons, o.expires_at,
+              o.preferred_date, o.preferred_time, o.scheduled_at, o.comment, o.addons, o.expires_at, o.cancel_reason, o.contact_revealed_at,
               o.commission_due_at, o.commission_paid_at, (${BOARD_STAGE}) AS board_stage,
               (${CAN_RESTORE_WORK}) AS can_restore_work, (${CAN_RESTORE_COMMISSION}) AS can_restore_commission,
               o.assigned_master_id, am.name AS master_name, am.phone AS master_phone, o.items,
@@ -114,7 +115,9 @@ export default function registerAdminRoutes(app) {
          FROM orders o LEFT JOIN masters am ON am.id = o.assigned_master_id
          LEFT JOIN LATERAL (SELECT e.at, e.note, e.to_status FROM deal_events e
                              WHERE e.order_id = o.id ORDER BY e.at DESC, e.id DESC LIMIT 1) ev ON true
+        WHERE $1::bigint IS NULL OR o.id=$1
         ORDER BY ((${BOARD_STAGE}) = 'archive'), o.created_at DESC LIMIT 500`,
+      [searchId],
     );
     return { orders: r.rows };
   });
@@ -265,7 +268,7 @@ export default function registerAdminRoutes(app) {
     const NOTEST = `COALESCE(o.name, '') !~* '(тест|test)'`;
     const REAL = `o.status <> 'spam' AND ${NOTEST} AND o.created_at >= '${statsFrom.toISOString()}'::timestamptz`;
     const raw = Number(req.query?.days);
-    const days = [7, 30, 90].includes(raw) ? raw : raw === 0 ? 0 : 30;
+    const days = [1, 7, 30, 90].includes(raw) ? raw : raw === 0 ? 0 : 30;
 
     const per = days
       ? (await q(
@@ -403,8 +406,25 @@ export default function registerAdminRoutes(app) {
     )).rows;
     const num = (r) => ({ ...r, id: Number(r.id) });
 
+    // Поступления относятся к дате отметки об оплате, независимо от даты создания заявки.
+    const payments = (await q(
+      `WITH sums AS (
+         SELECT o.commission_paid_at AS paid, (${COMMISSION_WAITING}) AS due,
+                o.status IN ('assigned','agreed','en_route','working') AS working,
+                COALESCE(${ORDER_COMMISSION},0) AS gross, COALESCE(o.partner_commission_rub,0) AS partner
+           FROM orders o WHERE ${REAL}
+       )
+       SELECT coalesce(sum(gross) FILTER (WHERE paid >= $1),0)::float8 AS received,
+              coalesce(sum(partner) FILTER (WHERE paid >= $1),0)::float8 AS partner_share,
+              coalesce(sum(gross - partner) FILTER (WHERE paid >=
+                (date_trunc('month',now() AT TIME ZONE $2) AT TIME ZONE $2)),0)::float8 AS month_net,
+              coalesce(sum(gross) FILTER (WHERE due),0)::float8 AS outstanding,
+              coalesce(sum(gross - partner) FILTER (WHERE working),0)::float8 AS forecast
+         FROM sums`, [per.start, TZ],
+    )).rows[0];
     const round1 = (x) => Math.round(x * 10) / 10;
     return {
+      payments,
       period: { days, span_days: per.days, from: per.start },
       kpi: {
         orders: a.created, orders_all: extra.orders_all,

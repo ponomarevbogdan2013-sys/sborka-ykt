@@ -2,7 +2,7 @@
    Вёрстку и классы не трогает. Работает по контракту из public/js/app.js:
      window.getCalcState() -> { category, items, addons, total }
      window.showThanks()   -> показать экран «Заявка принята»
-   Поля формы: #f_name #f_phone #f_address #f_date #f_time #budgetInp #f_comment
+   Поля формы: #f_name #f_phone #f_address #f_date #f_time #f_comment
                #f_photos (file, multiple)  #leadSubmit  #formErr (div, hidden) */
 
 import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261201a";
@@ -12,8 +12,22 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
 
   var API_URL = "/api/lead";
   var $ = function (id) { return document.getElementById(id); };
-  var digits = function (s) { return String(s == null ? "" : s).replace(/\D/g, ""); };
-
+  function fieldError(id,msg){
+    const input=$(id);
+    const error=document.createElement("div");
+    error.className="formerr";error.id=id+"_error";error.setAttribute("role","alert");
+    error.textContent=msg;
+    input.after(error);
+    input.setAttribute("aria-invalid","true");
+    input.setAttribute("aria-describedby",error.id);
+    input.addEventListener("input",()=>{
+      error.remove();
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    },{once:true});
+    input.focus();
+    input.scrollIntoView({block:"center"});
+  }
   function showErr(msg) {
     var el = $("formErr");
     if (el) { el.textContent = msg; el.hidden = false; }
@@ -34,11 +48,12 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
 
   async function submit(btn) {
     clearErr();
+    for (const id of ["f_name","f_phone"]) if ($(id+"_error")) $(id).dispatchEvent(new Event("input"));
 
     var name = ($("f_name") && $("f_name").value || "").trim();
     var phone = ($("f_phone") && $("f_phone").value || "").trim();
-    if (name.length < 2) return showErr("Напишите, как к вам обращаться");
-    if (!normalizeOrderPhone(phone)) return showErr(ORDER_PHONE_ERROR);
+    if (name.length < 2) return fieldError("f_name","Напишите, как к вам обращаться");
+    if (!normalizeOrderPhone(phone)) return fieldError("f_phone",ORDER_PHONE_ERROR);
 
     var order = (typeof window.getCalcState === "function")
       ? window.getCalcState()
@@ -51,7 +66,6 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
     fd.append("district", ($("f_district") && $("f_district").value) || "");
     fd.append("date", ($("f_date") && $("f_date").value) || "");
     fd.append("time", ($("f_time") && $("f_time").value) || "");
-    fd.append("budget", digits($("budgetInp") && $("budgetInp").value));
     fd.append("comment", ($("f_comment") && $("f_comment").value || "").trim());
     fd.append("order", JSON.stringify(order));
     fd.append("category", order.category || "furniture");
@@ -85,6 +99,7 @@ import { normalizeOrderPhone, ORDER_PHONE_ERROR } from "./order-phone.js?v=20261
         }
       }
 
+      try { if(typeof ym==="function") ym(112947838,"reachGoal","order_created"); } catch {}
       location.href = data.url || ("/z/" + data.token);
     } catch (err) {
       showErr(err.message || "Ошибка сети. Проверьте связь и повторите.");

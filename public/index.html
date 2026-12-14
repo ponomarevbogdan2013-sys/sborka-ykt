@@ -2,9 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Дом Мастеров — сборка мебели в Якутске</title>
-<link rel="stylesheet" href="css/app.css?v=20261201j">
+<link rel="stylesheet" href="css/app.css?v=20261214a">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#1b3a5b">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -23,8 +23,9 @@
 <noscript><div><img src="https://mc.yandex.ru/watch/112947838" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
 <!-- /Yandex.Metrika counter -->
 
+<link rel="stylesheet" href="/css/interface.css?v=20261214a">
 </head>
-<body>
+<body class="dm">
 <div class="wrap">
   <div class="stage">
     <div class="phone">
@@ -58,14 +59,7 @@
             <div class="eyebrow">Дополнительно</div>
             <div class="card" id="addonList"></div>
 
-            <div class="field"><label>Комментарий</label><textarea class="inp" id="f_comment" name="comment" rows="3" placeholder="Особенности заказа, пожелания"></textarea></div>
-
-            <div class="total">
-              <div class="rowt"><span class="lbl">Рекомендуемая цена</span><span class="val" id="calcTotal">0 ₽</span></div>
-              <div class="hint" id="calcHint">Выберите, что нужно собрать</div>
-            </div>
-
-            <div class="field"><label for="budgetInp">Напишите ваш бюджет</label><input class="inp" id="budgetInp" name="budget" inputmode="numeric" autocomplete="off"></div>
+            <div class="field"><label for="f_comment">Комментарий</label><textarea class="inp" id="f_comment" name="comment" rows="3" placeholder="Особенности заказа, пожелания"></textarea></div>
 
             <div class="field"><label>Фото</label>
               <label class="photos" style="cursor:pointer;display:flex;gap:9px">
@@ -76,11 +70,11 @@
             </div>
 
             <div class="eyebrow">Ваши контакты</div>
-            <div class="field"><label>Имя</label><input class="inp" id="f_name" name="name" placeholder="Как к вам обращаться" autocomplete="name"></div>
-            <div class="field"><label>Телефон</label><input class="inp" id="f_phone" name="phone" type="tel" placeholder="+7 ___ ___-__-__" autocomplete="tel"></div>
+            <div class="field"><label for="f_name">Имя</label><input class="inp" id="f_name" name="name" placeholder="Как к вам обращаться" autocomplete="name"></div>
+            <div class="field"><label for="f_phone">Телефон</label><input class="inp" id="f_phone" name="phone" type="tel" placeholder="+7 ___ ___-__-__" autocomplete="tel"></div>
 
             <div class="eyebrow">Детали заказа</div>
-            <div class="field"><label>Адрес</label><input class="inp" id="f_address" name="address" placeholder="Улица, дом"></div>
+            <div class="field"><label for="f_address">Адрес</label><input class="inp" id="f_address" name="address" placeholder="Улица, дом"></div>
             <div class="field"><label id="whenLabel">Когда собрать</label>
               <div class="date-time-fields" role="group" aria-labelledby="whenLabel">
                 <div>
@@ -94,7 +88,7 @@
               </div>
             </div>
 
-            <div class="formerr" id="formErr" hidden></div>
+            <div class="formerr" id="formErr" role="alert" hidden></div>
             <button class="btn primary" id="leadSubmit">Найти мастера →</button>
             <button class="btn ghost" id="installBtn" style="margin-top:8px" hidden>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>Установить приложение
@@ -136,7 +130,7 @@
         </div>
 
         <div class="tabbar" id="cTabs">
-          <button data-tab="calc" class="on"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/></svg>Расчёт</button>
+          <button data-tab="calc" class="on"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/></svg>Заявка</button>
           <button data-tab="order"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Заказы</button>
         </div>
       </div>
@@ -144,6 +138,26 @@
     </div>
   </div>
 </div>
+<dialog class="dm-dialog" id="cancelDialog" aria-labelledby="cancelTitle">
+  <h3 id="cancelTitle">Отменить заявку?</h3>
+  <p>Мастера больше не смогут откликнуться на эту заявку.</p>
+  <form id="cancelForm">
+    <div class="field"><label for="cancelReason">Почему отменяете?</label>
+      <select class="inp" required id="cancelReason">
+        <option value="">Выберите причину</option>
+        <option>Нашёл мастера самостоятельно</option>
+        <option>Не подошла цена</option>
+        <option>Не подошло время</option>
+        <option>Не дождался откликов</option>
+        <option>Услуга больше не нужна</option>
+        <option>Другая причина</option>
+      </select>
+    </div>
+    <div id="cancelErr" class="formerr" role="alert" hidden></div>
+    <button class="btn ghost" type="button" id="keepOrder">Оставить заявку</button>
+    <button class="btn danger" id="cancelConfirm">Да, отменить заявку</button>
+  </form>
+</dialog>
 <div class="modal" id="pinModal" hidden>
   <div class="modal-box">
     <h3 id="pinTitle">Подтвердите</h3>
@@ -154,11 +168,12 @@
     <button class="btn ghost" id="pinCancel" style="margin-top:8px">Отмена</button>
   </div>
 </div>
-<script src="js/app.js?v=20261201e"></script>
-<script type="module" src="js/api.js?v=20261201e"></script>
+<script src="js/app.js?v=20261214a"></script>
+<script type="module" src="js/api.js?v=20261214a"></script>
+<script src="/js/profile.js?v=20261214a"></script>
 <script src="js/ptr.js"></script>
-<script src="js/z.js?v=20261201d"></script>
+<script src="js/z.js?v=20261214a"></script>
 <script src="js/push.js"></script>
-<script src="js/pwa.js"></script>
+<script src="js/pwa.js?v=20261214a"></script>
 </body>
 </html>

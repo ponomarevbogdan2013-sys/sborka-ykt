@@ -243,6 +243,24 @@ $('#resetForm').onsubmit=async e=>{
 };
 
 // ---- Профиль ----
+function refreshCompletion(){
+  const me=state.me;
+  if(!me)return;
+  const checks={'имя':$('#p_name').value.trim(),'описание':$('#p_about').value.trim(),
+    'опыт':$('#p_exp').value.trim(),'направления':state.cats.size,'фото профиля':me.photo_url,'фото работ':me.portfolio?.length};
+  const missing=Object.keys(checks).filter(k=>!checks[k]);
+  const count=Object.keys(checks).length;
+  $('#profileProgress').value=count-missing.length;
+  $('#profilePercent').textContent='Анкета заполнена на '+Math.round(100*(count-missing.length)/count)+'%';
+  $('#profileMissing').textContent=missing.length?'Добавьте '+missing.join(', '):'Все разделы заполнены';
+}
+$('[data-mv="profile"]').addEventListener('input',refreshCompletion);
+$('#previewProfile').onclick=()=>{
+  const profile={...state.me,...state.flags,name:$('#p_name').value.trim(),about:$('#p_about').value.trim(),
+    experience_years:$('#p_exp').value,categories:CATS.filter(c=>state.cats.has(c.code)).map(c=>c.title)};
+  $('#profileContent').innerHTML=window.dmProfile.profileHtml(profile);
+  $('#previewDialog').showModal();
+};
 function onMe(me){
   state.me=me;
   $('#p_name').value=me.name||'';
@@ -251,7 +269,13 @@ function onMe(me){
   state.cats=new Set(me.categories||[]);
   state.flags.has_tools=!!me.has_tools;state.flags.has_car=!!me.has_car;
   state.self=me.self_employed||'none';
-  if(me.photo_url){$('#p_avatarText').outerHTML='<img src="'+me.photo_url+'" style="width:100%;height:100%;object-fit:cover">';}
+  if(me.photo_url){
+    const av=$('#p_avatarText');
+    av.textContent='';
+    const img=new Image();img.src=me.photo_url;img.alt='';
+    av.append(img);
+  }
+  refreshCompletion();
   $('#p_nameHead').textContent=me.name||'Ваша анкета';
   $('#p_statusLine').textContent=me.status==='active'?(me.verified?'Проверенный мастер · в ленте заявок':'Активен · в ленте заявок'):'На модерации';
   renderChips();renderPortfolio(me.portfolio||[]);
@@ -276,11 +300,12 @@ async function loadCats(){
 }
 // Чипы направлений — в анкете и на экране регистрации/активации (общий state.cats)
 function buildChips(){
-  const html=CATS.map(c=>`<span class="chip" data-cat="${esc(c.code)}" role="button">${esc(c.title)}</span>`).join('');
+  const html=CATS.map(c=>`<span class="chip" data-cat="${esc(c.code)}" tabindex="0" role="button">${esc(c.title)}</span>`).join('');
   document.querySelectorAll('.catchips').forEach(el=>{el.innerHTML=html;});
   renderChips();
 }
 function renderChips(){
+  refreshCompletion();
   document.querySelectorAll('[data-cat]').forEach(c=>c.classList.toggle('on',state.cats.has(c.dataset.cat)));
   document.querySelectorAll('[data-flag]').forEach(c=>c.classList.toggle('on',state.flags[c.dataset.flag]));
   document.querySelectorAll('[data-self]').forEach(c=>c.classList.toggle('on',c.dataset.self===state.self));
@@ -359,6 +384,18 @@ async function loadFeed(){
 // возвращении в приложение и появлении связи.
 function viewOn(v){var el=document.querySelector('[data-mv="'+v+'"]');return !!(el&&el.classList.contains('on'));}
 function refreshNow(){
+  if(viewOn('offer')&&state.offerOrder){
+    const order=state.offerOrder;
+    return api('/master/feed').then(({orders})=>{
+      if(!viewOn('offer')||state.offerOrder!==order)return;
+      const updated=orders.find(o=>o.id===order.id);
+      if(!updated)return;
+      if(JSON.stringify(order.other_offers)!==JSON.stringify(updated.other_offers)){
+        order.other_offers=updated.other_offers;
+        $('#otherOffers').innerHTML=alternatives(updated);
+      }
+    }).catch(()=>{});
+  }
   if(viewOn('feed'))return loadFeed();
   if(viewOn('deals'))return loadDeals();
 }
@@ -375,16 +412,28 @@ function compose(o){
   const items=(o.items||[]).map(i=>i.nm+' ×'+(i.qty||1)+(i.unit?' '+i.unit:'')).join(', ');
   return esc(`№${o.id} · ${items||'Заказ'}`);
 }
+const mark=path=>`<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+const pin=mark('M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0');
+const clock=mark('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2');
+function alternatives(o){
+  if(!o.other_offers?.length)return '<div class="dm-sub">Других откликов пока нет</div>';
+  return `<div class="dm-alternatives"><b>Другие отклики · ${o.other_offers.length}</b>${o.other_offers.map(f=>
+    `<div><b>${fmt(f.price_rub)}</b><span>${f.can_start_at?visitFormat.format(new Date(f.can_start_at)):'Время не указано'}</span></div>`
+  ).join('')}</div>`;
+}
+const budget=o=>o.budget_rub>0?'Бюджет '+fmt(o.budget_rub):'Бюджет не указан';
 function orderCard(o){
-  const mine=o.my_offer?`<span class="badge b-prog">ваш отклик ${fmt(o.my_offer.price_rub)}</span>`:'';
+  const mine=o.my_offer?`<span class="badge b-prog">Ваш отклик ${fmt(o.my_offer.price_rub)}</span>`:'';
+  const when=[dateRu(o.preferred_date),o.preferred_time].filter(Boolean).map(esc).join(' · ');
   return `<div class="card ordcard">
     <div class="ordtop"><h3>${compose(o)}</h3>${mine||'<span class="badge b-new">Новый</span>'}</div>
-    ${o.category_label?`<div style="margin-bottom:9px"><span class="chip" style="display:inline-block;cursor:default">${esc(o.category_label)}</span></div>`:''}
-    <div class="metaline"><span>📍 <b>${esc(o.address||o.district||'—')}</b></span><span>🕐 <b>${esc(dateRu(o.preferred_date)||'по договорённости')}</b></span>${o.photos_count?`<span data-ph="${o.id}" role="button" style="cursor:pointer;color:var(--navy);font-weight:700;text-decoration:underline">📷 ${o.photos_count}</span>`:''}</div>
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div class="budget">~${Number(o.budget_rub||0).toLocaleString('ru-RU')} ₽ <small>бюджет</small></div>
-      <button class="btn navy" style="width:auto;margin:0;padding:10px 18px" data-offer="${o.id}">${o.my_offer?'Изменить':'Подробнее'}</button>
-    </div></div>`;
+    <div class="dm-sub">${esc(o.category_label)} · ${budget(o)}</div>
+    <div class="dm-info">${clock} ${when||'По договорённости'}</div>
+    <div class="dm-info">${pin} ${esc(o.address||o.district||'Адрес уточняется')}</div>
+    ${o.photos_count?`<button class="dm-link" data-ph="${o.id}">Фото клиента · ${o.photos_count}</button>`:'<p class="dm-sub">Без фото</p>'}
+    ${alternatives(o)}
+    <button class="btn navy" data-offer="${o.id}">${o.my_offer?'Изменить отклик':'Подробнее и откликнуться'}</button>
+  </div>`;
 }
 function dateRu(d){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?m[3]+'.'+m[2]+'.'+m[1]:(d||'');}
 function openOffer(o){
@@ -401,24 +450,39 @@ function openOffer(o){
     ${row('Когда',when)}
     ${row('Что сделать',items)}
     ${row('Доп. работы',addons)}
-    ${row('Бюджет клиента',o.budget_rub?'~'+Number(o.budget_rub).toLocaleString('ru-RU')+' ₽':'')}
+    ${o.budget_rub>0?row('Бюджет клиента',fmt(o.budget_rub)):'<p class="dm-sub">Бюджет не указан</p>'}
     ${row('Комментарий',esc(o.comment||''))}
+    <div id="otherOffers" aria-live="polite">${alternatives(o)}</div>
     ${ph.length?`<div class="eyebrow" style="margin-top:12px">Фото от клиента</div><div class="portfolio" id="offerPhotos"></div>`:''}`;
   if(ph.length)photoTiles($('#offerPhotos'),ph);
-  if(o.my_offer){$('#o_price').value=o.my_offer.price_rub;$('#o_note').value=o.my_offer.note||'';}else{$('#o_price').value='';$('#o_note').value='';}
+  const mine=o.my_offer;
+  $('#o_price').value=o.previous_price_rub||mine?.price_rub||'';
+  $('#o_price').readOnly=o.locked_price_rub!=null;
+  $('#offerLimit').textContent=o.locked_price_rub!=null
+    ? 'Цена зафиксирована. Можно менять время и комментарий.'
+    : 'После первого отклика цену можно изменить один раз. Время указано по Якутску.';
+  $('#offerSend').textContent=mine?'Сохранить отклик':'Отправить отклик';
+  $('#o_note').value=mine?.note||'';
+  const local=mine?.can_start_at?new Date(Date.parse(mine.can_start_at)+9*3600000).toISOString():'';
+  $('#o_date').value=local.slice(0,10);
+  $('#o_time').value=local.slice(11,16);
   err('offerErr','');showView('offer');
 }
 $('#offerBack').onclick=()=>{showView('feed');loadFeed();};
 $('#offerSend').onclick=async()=>{
   err('offerErr','');
   const price=numOnly($('#o_price').value);
-  if(price<300)return err('offerErr','Укажите цену');
+  if(price<300||price>9999999)return err('offerErr','Укажите цену от 300 до 9 999 999 ₽');
   const date=$('#o_date').value,time=$('#o_time').value;
-  const can_start_at=date?(date+'T'+(time||'09:00')):null;
+  if(!!date!==!!time)return err('offerErr','Выберите и дату, и время выезда или оставьте оба поля пустыми');
+  const previous=state.offerOrder.previous_price_rub;
+  if(previous&&price!==previous&&!confirm('Изменить цену с '+fmt(previous)+' на '+fmt(price)+'? Повторно изменить её не получится.'))return;
+  const can_start_at=date?date+'T'+time+':00+09:00':null;
+  $('#offerSend').disabled=true;
   try{
     await jpost('/master/orders/'+state.offerOrder.id+'/offer',{price_rub:price,can_start_at,note:$('#o_note').value.trim()});
     showView('feed');loadFeed();
-  }catch(e){err('offerErr',e.message);}
+  }catch(e){err('offerErr',e.message);}finally{$('#offerSend').disabled=false;}
 };
 
 // ---- Мои сделки ----
@@ -431,7 +495,7 @@ async function loadDeals(force=false){
     const request=++dealsRequest;
     const {deals=[]}=await api('/master/deals');
     if(request!==dealsRequest||(!force&&list.querySelector('.agreement[open]')))return;
-    const sig=JSON.stringify(deals);if(sig===state.dealsSig)return;state.dealsSig=sig;
+    const sig=JSON.stringify(deals)+deals.map(soon).join();if(sig===state.dealsSig)return;state.dealsSig=sig;
     $('#dealsEmpty').hidden=deals.length>0;
     list.innerHTML=deals.map(dealCard).join('');
     list.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>completeDeal(b));
@@ -441,9 +505,9 @@ async function loadDeals(force=false){
 }
 function agreementForm(d){
   return `<details class="agreement">
-    <summary class="btn navy">Договорились</summary>
+    <summary class="btn primary">Договорились</summary>
     <form data-agreement="${d.id}">
-      <div class="field">
+      <div class="date-time-fields"><div class="field">
         <label for="visit-date-${d.id}">Дата выезда</label>
         <div class="inp date-time-input"><input id="visit-date-${d.id}" name="visit_date" type="date" required></div>
       </div>
@@ -451,7 +515,7 @@ function agreementForm(d){
         <label for="visit-time-${d.id}">Время по Якутску</label>
         <div class="inp date-time-input"><input id="visit-time-${d.id}" name="visit_time" type="time" required></div>
       </div>
-      <div class="field"><label for="visit-price-${d.id}">Итоговая сумма, ₽</label><input id="visit-price-${d.id}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
+      </div><div class="field"><label for="visit-price-${d.id}">Итоговая сумма, ₽</label><input id="visit-price-${d.id}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
       <div class="formerr" role="alert" hidden></div>
       <button class="btn primary" type="submit">Подтвердить договорённость</button>
     </form>
@@ -476,16 +540,25 @@ async function submitAgreement(e,form){
 // Новый заказ (клиент выбрал мастера): надо позвонить клиенту и обсудить детали. Кнопка звонка — пока заказ не завершён.
 function callBlock(d){
   if(d.status==='done'||!d.client_phone)return '';
-  const btn=`<a class="btn navy" href="${telHref(d.client_phone)}" style="display:block;text-align:center;text-decoration:none;margin-top:10px">Позвонить клиенту</a>`;
+  const btn=`<a class="btn outline" href="${telHref(d.client_phone)}" style="display:block;text-align:center;text-decoration:none;margin-top:10px">Позвонить клиенту</a>`;
   if(d.status!=='assigned')return btn;
   return `<div class="callout" style="margin-top:12px"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><div>Позвоните клиенту${d.client_name?' ('+esc(d.client_name)+')':''} и обсудите детали. Если не договоритесь — клиент вернёт заявку в поиск.</div></div>`+btn;
+}
+function soon(d){
+  const left=Date.parse(d.scheduled_at)-Date.now();
+  return left>=0&&left<=2*3600000;
 }
 function dealCard(d){
   const assigned=d.status==='assigned',done=d.status==='done';
   const status=done?'Выполнено':assigned?'Мастер назначен':'Договорились';
   return `<div class="card ordcard"><div class="ordtop"><h3>${compose(d)}</h3><span class="badge ${done?'b-done':'b-prog'}">${status}</span></div>
-    <div class="metaline"><span>📍 <b>${esc(d.address||d.district||'')}</b></span><span>${esc(d.client_name||'')} · ${esc(d.client_phone?phoneFmt(d.client_phone):'телефон откроется')}</span></div>
-    <div class="metaline"><span>${assigned?'Цена отклика':'Сумма'}: <b>${fmt(d.agreed_price_rub||d.budget_rub||0)}</b></span>${d.scheduled_at?`<span>Выезд: <b>${visitFormat.format(new Date(d.scheduled_at))}</b></span>`:''}</div>
+    <div class="metaline"><span>${pin} <b>${esc(d.address||d.district||'')}</b></span><span>${esc(d.client_name||'')} · ${esc(d.client_phone?phoneFmt(d.client_phone):'телефон откроется')}</span></div>
+    <div class="dm-pair">
+      <div><small>${assigned?'Цена отклика':'Сумма'}</small><strong>${fmt(d.agreed_price_rub)}</strong></div>
+      <div><small>После комиссии</small><strong>${d.commission_rub==null?'—':fmt(d.agreed_price_rub-d.commission_rub)}</strong></div>
+    </div>
+    <div class="dm-sub">Комиссия сервиса · ${d.commission_rub==null?'уточняется':fmt(d.commission_rub)}</div>
+    ${d.scheduled_at?`<div class="dm-info dm-visit ${!done&&soon(d)?'dm-soon':''}">${clock} ${!done&&soon(d)?'Скоро выезд':'Выезд'} · ${visitFormat.format(new Date(d.scheduled_at))}</div>`:''}
     ${callBlock(d)}
     ${(d.photos&&d.photos.length)?`<div class="eyebrow" style="margin-top:12px">Фото от клиента</div><div class="portfolio" data-dph="${d.id}"></div>`:''}
     ${assigned?agreementForm(d):done?'':`<button class="btn primary" data-done="${d.id}">Выполнено</button>`}</div>`;

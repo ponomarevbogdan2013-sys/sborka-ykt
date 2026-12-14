@@ -1,0 +1,106 @@
+/* Подключается на клиенте, у мастера и в админке. */
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 900;font-display:swap;src:url(/fonts/golos-text-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 900;font-display:swap;src:url(/fonts/golos-text-latin-wght-normal.woff2) format("woff2")}
+.dm{--muted:#52647a;--faint:#52647a;--green:#146740;--urgent:#ab2929;--brand:var(--navy);font-size:15px}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme=light]) .dm{--muted:#b3c2d5;--faint:#a5b8cf;--navy:#98caff;--navy2:#a9d1ff;--brand:#376898;--green:#78e3b4;--urgent:#ffaaa5}
+}
+:root[data-theme=dark] .dm{--muted:#b3c2d5;--faint:#a5b8cf;--navy:#98caff;--navy2:#a9d1ff;--brand:#376898;--green:#78e3b4;--urgent:#ffaaa5}
+.dm :is(.tgbar,.btn.navy,.seg button.on,.chip.on,.profhead,.pwabar,.av,.tstep.active .tdot){background:var(--brand);color:white}
+.dm .tgbar .sub,.dm .profhead .pm{opacity:1;font-size:13px}
+.dm :is(.chip,.btn,.pwabtn,.pwax,.back,.dm-link,summary,.tbtn){min-height:44px}
+.dm .chip,.dm .back,.dm-link{display:inline-flex;align-items:center;justify-content:center}
+.dm :is(.inp,select.inp){font-size:16px;min-width:0}
+.dm :is(.field label,.metaline,.drow .l,.rline,.kpi .s,.note){font-size:13px}
+.dm :is(.addon .nm,.calc-row .nm,.lead){font-size:15px}
+.dm :is(.badge,.tlbl,.stat .l,.tabbar button,.eyebrow){font-size:12px}
+.dm .tabbar{padding-bottom:env(safe-area-inset-bottom,0px)}
+.dm .pwabar{position:static;flex:none;margin:4px 8px;max-width:none;padding:6px 6px 6px 12px;gap:6px}
+.dm .pwax{width:44px;flex:none;background:none;border:0;color:white;font-size:24px;opacity:1}
+.dm:has([data-cview="calc"].on) .pwabar:not(.manual),.dm:has([data-mv="offer"].on) .pwabar{display:none}
+.dm :focus-visible{outline:3px solid var(--navy2);outline-offset:-3px}
+.dm [aria-invalid=true]{border:2px solid var(--urgent)}
+.dm :is(.ordtop,.offer){flex-wrap:wrap}
+.dm :is(.ordtop,.dm-section,.profhead,.drow,.ordcard,.adm){overflow-wrap:anywhere}
+.dm :is(.ordtop h3,.ordtop h2,.profhead>div:last-child,.dm-person>div:last-child){min-width:0}
+.dm .badge{white-space:normal;letter-spacing:0}
+.dm .b-muted{background:var(--card2);color:var(--muted)}
+.dm .danger{color:#fff;background:#a72222}
+.dm .dm-dialog{border:1px solid var(--line);border-radius:18px;padding:18px;color:var(--ink);background:var(--card);width:min(94vw,420px);max-height:90dvh;overflow-y:auto}
+.dm-dialog::backdrop{background:rgba(5,16,30,.68)}
+.dm-dialog h3{margin:0}
+.dm-section{padding:15px;margin-bottom:12px}
+.dm-person,.dm-info{display:flex;align-items:center;gap:10px}
+.dm-person strong{font-size:17px}
+.dm-info{margin:10px 0;font-weight:600;font-size:14px}
+.dm-info svg{flex:none;color:var(--navy)}
+.dm-person .av,#p_avatarText{overflow:hidden}
+.dm-person img,#p_avatarText,#p_avatarText img{width:100%;height:100%;object-fit:cover}
+#p_avatarText{display:grid;place-items:center}
+.dm-sub,.dm-pair small{font-size:13px;color:var(--muted);line-height:1.55}
+.dm-pair{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.35fr);gap:10px;border-block:1px solid var(--line);padding:10px 0;margin:12px 0 6px;align-items:baseline}
+.dm-pair small{display:block;margin-bottom:3px}
+.dm-pair strong{font-size:19px;line-height:1.2}
+.dm-offer{cursor:pointer}
+.dm-offer p{margin:10px 0 2px;line-height:1.45;white-space:pre-line}
+.dm-offer .btn{min-height:48px;margin-top:0}
+.dm-link{background:none;border:none;padding:0;color:var(--navy);font:inherit;font-weight:650;cursor:pointer;text-align:left}
+.dm-alternatives{background:var(--card2);border-radius:10px;padding:10px 12px;margin:12px 0 0;font-size:13px;color:var(--muted)}
+.dm-alternatives>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;margin-top:7px;color:var(--ink)}
+.dm-soon,.dm-urgent{font-weight:700;color:var(--urgent);margin-top:7px}
+.dm progress{width:100%;height:10px;display:block;margin:10px 0;accent-color:var(--amber)}
+.dm .adm{max-width:1340px}
+.dm .orders-lane h2{flex-wrap:wrap}
+.dm .order-ticket summary{font-size:15px}
+.dm .order-ticket summary .sub{font-size:13px;margin:5px 0;color:var(--muted)}
+.dm .board-filters,.dm .master-actions{margin-block:5px}
+.dm :is(.master-actions,.board-filters)>summary{cursor:pointer;color:var(--navy);font-weight:650;line-height:44px}
+.dm .lane-tabs{display:none}
+.dm .order-ticket .acts input{max-width:100%}
+.dm .order-ticket .row{padding-inline:10px}
+.dm .adm .kpi .v{font-size:clamp(20px,4vw,25px)}
+.dm .adm .kpi.hero .v{font-size:clamp(22px,5vw,30px)}
+@media(max-width:850px){
+  .dm .adm{padding:10px}
+  .dm .adm h1{font-size:16px}
+  .dm .top{gap:7px;margin-bottom:8px;min-width:0}
+  .dm #tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:thin}
+  .dm #tabs button{padding-inline:10px}
+  .dm .orders-board{display:block;overflow:visible}
+  .dm .orders-lane:not(.selected){display:none}
+  .dm .lane-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:0 0 8px}
+  .dm .lane-tabs .chip{padding:4px;font-size:13px;border-radius:11px}
+  .dm .orders-lane{padding:6px}
+  .dm .adm .kgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dm .adm .kgrid .kpi:last-child:nth-child(odd),.dm .adm .kgrid .hero:first-child:nth-last-child(3){grid-column:1/-1}
+  .dm .adm .kgrid .hero:first-child:nth-last-child(3)~.kpi{grid-column:auto}
+}
+@media(max-width:380px){
+  .dm .pad{padding:12px}
+  .dm .catseg button{padding-inline:4px;gap:3px}
+  .dm .catseg svg{display:none}
+  .dm .calc-row{padding:10px;gap:6px}
+  .dm .dm-section,.dm .ordcard{padding:11px}
+  .dm .date-time-fields{gap:6px}
+  .dm .date-time-fields .date-time-input{padding-inline:4px}
+  .dm .date-time-fields label{font-size:12px}
+  .dm .dm-pair strong{font-size:17px}
+}
+@media(prefers-reduced-motion:reduce){.dm *{transition:none!important;animation:none!important}}
+
+.dm .dm-visit{font-size:17px;font-weight:700}
+.dm .dm-soon{padding:10px;border:1px solid currentColor;border-radius:12px}
+.dm .agreement[open] summary{margin-bottom:14px}
+.dm :is(.phnote,.xax,.grp .cnt){font-size:12px}
+.dm .btn,.dm .inp{border-radius:12px}
+.dm :is(.card,.kpi){border-radius:16px}
+.dm .back{min-width:44px}
+.dm .logo{background:var(--brand)}
+.dm .inp[readonly]{background:var(--card2);font-weight:700;color:var(--muted)}
+.dm .date-time-fields>div{min-width:0}
+.dm .date-time-fields .date-time-input{max-width:100%}
+.dm .chips .chip{font-family:inherit}
+.dm .tgbar .logo{background:rgba(255,255,255,.12)}
+.dm :is(.formerr,.dm-urgent){font-size:13px}
+.dm .dm-person .verif{vertical-align:middle}
+.dm .dm-link:focus-visible,.dm .btn:focus-visible{outline-offset:2px}

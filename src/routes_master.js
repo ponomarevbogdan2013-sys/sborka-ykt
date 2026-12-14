@@ -92,6 +92,13 @@ async function mePayload(id, req) {
     self_employed: m.self_employed,
     status: m.status,
     verified: m.verified,
+    rating_avg: Number(m.rating_avg),
+    reviews: (await q(
+      `SELECT r.rating, r.text, split_part(trim(cl.name), ' ', 1) AS who
+         FROM reviews r LEFT JOIN clients cl ON cl.id = r.author_id
+        WHERE r.target_type = 'master' AND r.target_id = $1 AND r.author_type = 'client' AND r.visible
+        ORDER BY r.created_at DESC LIMIT 20`, [id],
+    )).rows,
     photo_url: m.photo_url,
     portfolio,
     documents_count: docs,
@@ -529,7 +536,12 @@ export default function registerMasterRoutes(app) {
               to_char(o.preferred_date, 'YYYY-MM-DD') AS preferred_date,
               o.preferred_time, o.budget_rub, o.comment, o.items,
               COALESCE(jsonb_array_length(o.photos), 0) AS photos_count,
-              mo.price_rub AS mo_price, mo.note AS mo_note, mo.status AS mo_status
+              mo.price_rub AS mo_price, mo.note AS mo_note, mo.status AS mo_status,
+              mo.can_start_at AS mo_start, mo.price_changed_at IS NOT NULL AS price_locked,
+              (SELECT coalesce(json_agg(json_build_object(
+                 'price_rub', f.price_rub, 'can_start_at', f.can_start_at
+               ) ORDER BY f.price_rub, f.can_start_at), '[]'::json)
+               FROM offers f WHERE f.order_id=o.id AND f.master_id<>$1 AND f.status='active') AS other_offers
          FROM orders o
          LEFT JOIN offers mo ON mo.order_id = o.id AND mo.master_id = $1
         WHERE o.status = 'open'
@@ -563,8 +575,11 @@ export default function registerMasterRoutes(app) {
         addons: addonsShort(o.addons),
         photos_count: o.photos_count,
         photos: photoUrls(o.id, o.photos_count),
+        other_offers: o.other_offers,
+        locked_price_rub: o.price_locked ? o.mo_price : null,
+        previous_price_rub: o.mo_price,
         my_offer: o.mo_price != null && o.mo_status === "active"
-          ? { price_rub: o.mo_price, note: o.mo_note } : null,
+          ? { price_rub: o.mo_price, note: o.mo_note, can_start_at: o.mo_start } : null,
       })),
     };
   });
@@ -589,7 +604,7 @@ export default function registerMasterRoutes(app) {
     };
     if (mine) { base.name = o.name; base.phone = o.phone; }
     const myOffer = (await q(
-      `SELECT id, price_rub, can_start_at, note, status FROM offers WHERE order_id = $1 AND master_id = $2`,
+      `SELECT id, price_rub, can_start_at, note, status, price_changed_at FROM offers WHERE order_id = $1 AND master_id = $2`,
       [oid, req.user.userId],
     )).rows[0] || null;
     return { ok: true, order: base, my_offer: myOffer };
@@ -626,13 +641,15 @@ export default function registerMasterRoutes(app) {
     const oid = Number(req.params.id);
     const b = req.body || {};
     const price = toInt(b.price_rub);
-    if (!Number.isInteger(oid) || !price || price < 100)
+    if (!Number.isInteger(oid) || !price || price < 100 || Number(b.price_rub) !== price)
       return reply.code(400).send({ ok: false, error: "укажите цену" });
     const note = clean(b.note, 300) || null;
     let can_start_at = null;
     if (b.can_start_at) {
-      const d = new Date(b.can_start_at);
-      if (!isNaN(d)) can_start_at = d.toISOString();
+      const raw = String(b.can_start_at);
+      const d = new Date(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(raw) ? raw + "+09:00" : raw);
+      if (isNaN(d)) return reply.code(400).send({ ok: false, error: "Проверьте время выезда" });
+      can_start_at = d.toISOString();
     }
     const o = (await q(`SELECT id, status, client_id, category FROM orders WHERE id = $1`, [oid])).rows[0];
     if (!o) return reply.code(404).send({ ok: false });
@@ -643,13 +660,23 @@ export default function registerMasterRoutes(app) {
 
     const r = await q(
       `INSERT INTO offers (order_id, master_id, price_rub, can_start_at, note, status)
-       VALUES ($1,$2,$3,$4,$5,'active')
+       SELECT id,$2,$3,$4,$5,'active' FROM
+         (SELECT id FROM orders WHERE id=$1 AND status='open' FOR UPDATE) available
        ON CONFLICT (order_id, master_id) DO UPDATE
          SET price_rub = EXCLUDED.price_rub, can_start_at = EXCLUDED.can_start_at,
-             note = EXCLUDED.note, status = 'active', created_at = now()
+             note = EXCLUDED.note, status = 'active',
+             price_changed_at = CASE WHEN offers.price_rub <> EXCLUDED.price_rub THEN now()
+                                     ELSE offers.price_changed_at END
+       WHERE offers.price_changed_at IS NULL OR offers.price_rub = EXCLUDED.price_rub
        RETURNING *, (xmax = 0) AS inserted`,
       [oid, req.user.userId, price, can_start_at, note],
     );
+    if (!r.rowCount) {
+      const open = await q("SELECT 1 FROM orders WHERE id=$1 AND status='open'", [oid]);
+      return reply.code(409).send({ ok: false, error: open.rowCount
+        ? "Цена уже менялась. Обновите заявку. Время и комментарий можно редактировать."
+        : "Заказ уже не принимает отклики" });
+    }
     await q(`INSERT INTO deal_events (order_id, actor_type, actor_id, note) VALUES ($1,'master',$2,$3)`,
       [oid, req.user.userId, `отклик: ${price} ₽`]);
     await q(
@@ -695,6 +722,7 @@ export default function registerMasterRoutes(app) {
     const r = await q(
       `SELECT id, status, agreed_price_rub, budget_rub, items, address, district, category,
               name AS client_name, phone AS client_phone, scheduled_at,
+              COALESCE(commission_override_rub, commission_rub) AS commission_rub,
               COALESCE(jsonb_array_length(photos), 0) AS photos_count
          FROM orders
         WHERE assigned_master_id = $1 AND status IN ('assigned','agreed','en_route','working','done')

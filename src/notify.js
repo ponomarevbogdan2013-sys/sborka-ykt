@@ -124,7 +124,7 @@ export function formatLead(lead) {
   }
   lines.push("");
   lines.push(`Расчёт (вилка): <b>${money(lead.calc_low)} – ${money(lead.calc_high)}</b>`);
-  lines.push(`Бюджет клиента: ${money(lead.budget_rub)}`);
+  if (lead.budget_rub) lines.push(`Бюджет клиента: ${money(lead.budget_rub)}`);
   if (lead.comment) lines.push(`Комментарий: ${esc(lead.comment)}`);
   if (Array.isArray(lead.photos) && lead.photos.length)
     lines.push(`Фото: ${lead.photos.length} шт (в /admin)`);
