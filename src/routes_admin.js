@@ -267,6 +267,11 @@ export default function registerAdminRoutes(app) {
     const statsFrom = isNaN(sf) ? new Date(0) : sf;
     const NOTEST = `COALESCE(o.name, '') !~* '(тест|test)'`;
     const REAL = `o.status <> 'spam' AND ${NOTEST} AND o.created_at >= '${statsFrom.toISOString()}'::timestamptz`;
+    // Выбор сохраняется в истории и после возврата в поиск. Несколько выборов дают одну заявку.
+    const CLIENT_CHOICE = `EXISTS (
+      SELECT 1 FROM deal_events e WHERE e.order_id = o.id
+        AND e.actor_type = 'client' AND e.to_status = 'assigned'
+    )`;
     const raw = Number(req.query?.days);
     const days = [1, 7, 30, 90].includes(raw) ? raw : raw === 0 ? 0 : 30;
 
@@ -293,14 +298,16 @@ export default function registerAdminRoutes(app) {
       `WITH o AS (
          SELECT o.status, o.agreed_price_rub AS agreed,
                 COALESCE(${ORDER_COMMISSION}, 0) AS com, COALESCE(o.partner_commission_rub, 0) AS partner,
-                (o.chosen_offer_id IS NOT NULL) AS chosen,
+                ${CLIENT_CHOICE} AS chosen,
                 (o.chosen_offer_id IS NOT NULL OR o.status IN ('assigned','agreed','en_route','working','done')) AS is_deal,
                 (SELECT count(*)::int FROM offers f WHERE f.order_id = o.id) AS n_offers,
                 (SELECT min(f.created_at) FROM offers f WHERE f.order_id = o.id) - o.created_at AS to_first
            FROM orders o WHERE ${REAL} AND o.created_at >= $1
        )
        SELECT count(*)::int AS created,
-              count(*) FILTER (WHERE n_offers > 0 OR is_deal)::int AS with_offer,
+              count(*) FILTER (WHERE n_offers > 0 OR chosen)::int AS with_offer,
+              count(*) FILTER (WHERE chosen)::int AS selected,
+              count(*) FILTER (WHERE chosen AND status = 'done')::int AS done_after_choice,
               count(*) FILTER (WHERE is_deal)::int AS deal,
               count(*) FILTER (WHERE status = 'done')::int AS done,
               count(*) FILTER (WHERE status = 'open')::int AS f_open,
@@ -314,7 +321,7 @@ export default function registerAdminRoutes(app) {
               COALESCE(sum(com - partner) FILTER (WHERE status IN ('assigned','agreed','en_route','working')), 0)::float8 AS profit_work,
               count(*) FILTER (WHERE agreed IS NOT NULL AND status IN ('assigned','agreed','en_route','working','done'))::int AS deals_n,
               avg(agreed) FILTER (WHERE agreed IS NOT NULL AND status IN ('assigned','agreed','en_route','working','done')) AS avg_check,
-              count(*) FILTER (WHERE n_offers = 0 AND NOT is_deal)::int AS no_offer,
+              count(*) FILTER (WHERE n_offers = 0 AND NOT chosen)::int AS no_offer,
               avg(n_offers) AS offers_per_order,
               percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM to_first) / 60)
                 FILTER (WHERE to_first IS NOT NULL) AS median_first_min
@@ -369,13 +376,14 @@ export default function registerAdminRoutes(app) {
     // Графики показывают не больше 90 последних суток, включая дни со сканами без заявок.
     const perDay = (await q(
       `WITH calendar AS (SELECT (now() AT TIME ZONE $2)::date AS today)
-       SELECT to_char(d, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS n
+       SELECT to_char(d, 'YYYY-MM-DD') AS day, COALESCE(c.n, 0)::int AS n, COALESCE(c.selected, 0)::int AS selected
          FROM calendar
          CROSS JOIN LATERAL generate_series(
            greatest(least(today - ($1::int - 1), coalesce($3::date, today)), today - 89),
            today, interval '1 day'
          ) d
-         LEFT JOIN (SELECT (created_at AT TIME ZONE $2)::date AS day, count(*) AS n
+         LEFT JOIN (SELECT (created_at AT TIME ZONE $2)::date AS day, count(*) AS n,
+                             count(*) FILTER (WHERE ${CLIENT_CHOICE}) AS selected
                       FROM orders o WHERE ${REAL} GROUP BY 1) c ON c.day = d::date
         ORDER BY d`,
       [Math.min(per.days, 90), TZ, qrRows[0]?.day ?? null],
@@ -439,7 +447,10 @@ export default function registerAdminRoutes(app) {
         masters_active: extra.masters_active, masters_offered: extra.masters_offered,
       },
       by_category: byCat,
-      funnel: { created: a.created, with_offer: a.with_offer, deal: a.deal, done: a.done },
+      funnel: {
+        created: a.created, with_offer: a.with_offer, selected: a.selected,
+        done_after_choice: a.done_after_choice, deal: a.deal, done: a.done,
+      },
       fate: {
         open: a.f_open, expired: a.f_expired, cancelled_before: a.f_cancel_before,
         cancelled_after: a.f_cancel_after, in_work: a.f_work, done: a.done,

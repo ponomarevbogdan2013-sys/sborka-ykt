@@ -69,7 +69,7 @@
   .fr .nm{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;margin-bottom:4px}
   .fr .nm span{color:var(--muted);font-weight:500;font-size:12px}
   .fr .trk{display:flex;align-items:center;gap:8px;height:24px}
-  .fr .bar{height:24px;background:var(--navy);border-radius:0 4px 4px 0;min-width:2px}
+  .fr .bar{height:24px;background:var(--brand);border-radius:0 4px 4px 0;min-width:2px}
   .fr .val{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
   .plot{position:relative;margin-top:6px}
   .cols{display:flex;align-items:stretch;height:130px;border-bottom:1px solid var(--line)}
@@ -82,8 +82,10 @@
   details.how summary{cursor:pointer;font-weight:700;color:var(--navy);min-height:32px}
   details.how p{margin:6px 0}
   .daily-chart + .daily-chart{margin-top:16px}
+  .daily-details{overflow-x:auto}
   .daily-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
   .daily-table th,.daily-table td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}
+  @media(max-width:390px){.daily-table th,.daily-table td{padding:6px 2px;font-size:12px;overflow-wrap:normal}}
   .daily-table th:first-child,.daily-table td:first-child{text-align:left}
   details.daily-details summary{min-height:44px;padding:12px 0}
 </style>
@@ -674,10 +676,10 @@ function attnGroup(title,hint,rows,lim,extraFn){
 }
 const qtyTxt=x=>x.qty&&x.qty>1?` × ${x.qty}`:'';
 function funnelRow(name,n,base,prev,first){
-  const w=base?Math.round(n/base*72):0;   // полоса занимает до 72% ширины, справа остаётся место под подпись
+  const w=base?Math.round(n/base*62):0;   // полоса занимает до 62% ширины, справа остаётся место под подпись
   return h('div',{class:'fr'},
-    h('div',{class:'nm'},name,!first&&h('span',null,`с прошлого шага: ${pct(n,prev)}`)),
-    h('div',{class:'trk'},h('div',{class:'bar',style:`width:${w}%`}),h('div',{class:'val'},`${n} · ${pct(n,base)}`)));
+    h('div',{class:'nm'},name,!first&&h('span',null,`с прошлого шага: ${choicePct(n,prev)}`)),
+    h('div',{class:'trk'},h('div',{class:'bar',style:`width:${w}%`}),h('div',{class:'val'},`${n} · ${choicePct(n,base)}`)));
 }
 function dayChart(rows,title,value,units){
   if(!rows.length)return h('div',{class:'sub'},title+' · нет данных');
@@ -697,14 +699,16 @@ function dayChart(rows,title,value,units){
   plot.append(tip,h('div',{class:'cols'},cols),h('div',{class:'xax'},h('span',null,dm(rows[0].day)),h('span',null,dm(rows[rows.length-1].day))));
   return h('div',{class:'daily-chart'},h('div',{class:'sub',style:'margin:0'},title),plot);
 }
+const choicePct=(selected,total)=>total?num1(selected/total*100)+'%':'—';
 const qrPct=qr=>qr.tracked?num1(qr.converted/qr.tracked*100)+'%':'—';
 const qrCount=qr=>`${qr.converted} из ${qr.tracked} сканов с отслеживанием`;
 function dayTable(rows){
   return h('details',{class:'how daily-details'},h('summary',null,'Таблица по дням'),
     h('table',{class:'daily-table'},
-      h('thead',null,h('tr',null,['День','Заявки','Сканы QR','Конверсия'].map(label=>h('th',{scope:'col'},label)))),
+      h('thead',null,h('tr',null,['День','Заявки','Выбор мастера','Сканы QR','QR в заявку'].map(label=>h('th',{scope:'col'},label)))),
       h('tbody',null,rows.map(r=>h('tr',null,
-        h('th',{scope:'row'},dm(r.day)),h('td',null,r.n),h('td',null,r.qr.scans),
+        h('th',{scope:'row'},dm(r.day)),h('td',null,r.n),
+        h('td',null,r.n?`${r.selected} · ${choicePct(r.selected,r.n)}`:'—'),h('td',null,r.qr.scans),
         h('td',{title:r.qr.tracked?qrCount(r.qr):null},qrPct(r.qr)))))));
 }
 async function dash(){
@@ -730,7 +734,9 @@ async function dash(){
     h('div',{class:'kgrid'},
       tile('К получению сейчас',rub(cash.outstanding),'выполнено, комиссия не получена'),
       tile('В работе сейчас',rub(cash.forecast),'ожидаемый доход после доли партнёров'),
-      tile('Заявки за период',f.created,'Сделок · '+f.deal+' · Выполнено · '+f.done)),
+      tile('Заявки за период',f.created,'Сделок · '+f.deal+' · Выполнено · '+f.done),
+      tile('Заявка → выбор мастера',choicePct(f.selected,f.created),
+        f.created?`С выбором мастера · ${f.selected} из ${f.created}`:'За период нет заявок','hero')),
     h('div',{class:'eyebrow',style:'margin-top:22px'},'Требует внимания сейчас · '+hot),
     hot?null:h('div',{class:'card row'},h('div',{class:'tt'},'Всё спокойно'),h('div',{class:'sub'},'Нет заявок без откликов, клиентов без выбора и зависших сделок.')),
     attnGroup('Заявка без откликов','Пока никто не откликнулся. Стоит позвонить мастерам или клиенту.',at.no_offers,LIM.no,()=>''),
@@ -757,8 +763,8 @@ async function dash(){
     h('div',{class:'card row'},
       funnelRow('Заявок создано',f.created,f.created,f.created,true),
       funnelRow('Получили хотя бы один отклик',f.with_offer,f.created,f.created),
-      funnelRow('Клиент выбрал мастера',f.deal,f.created,f.with_offer),
-      funnelRow('Заказ выполнен',f.done,f.created,f.deal)),
+      funnelRow('Клиент выбрал мастера',f.selected,f.created,f.with_offer),
+      funnelRow('Выполнено после выбора',f.done_after_choice,f.created,f.selected)),
     h('div',{class:'eyebrow'},'Что стало с заявками'),
     h('div',{class:'card row'},fateRows.map(([l,n])=>h('div',{class:'off'},h('span',null,l),h('span',null,h('b',null,n),` · ${pct(n,f.created)}`)))),
 
@@ -782,6 +788,7 @@ async function dash(){
 
     h('details',{class:'how'},h('summary',null,'Как считаем'),
       h('p',null,'Показатели по заявкам считаются по дате их создания. Спам не учитывается. Сутки — по времени Якутска.'),
+      h('p',null,'«Заявка → выбор мастера» показывает долю заявок за период, по которым клиент хотя бы раз выбрал мастера. Выбор может произойти позже. Повторный выбор учитываем один раз. Возврат в поиск и отмена сохраняют факт выбора. Ручная смена статуса администратором не считается выбором клиента. Тестовые заявки исключены.'),
       h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
       h('p',null,`Начислено сервису по выполненным заказам за вычетом доли партнёра, включая ещё не оплаченные комиссии. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент сервиса считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят.`),
       h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён. Блок «Требует внимания» показывает состояние прямо сейчас и от периода не зависит; пороги «ждёт долго» — 2 и 12 ч для заявок без откликов, 6 и 24 ч для невыбранных, 24 и 72 ч для зависших сделок.')));
