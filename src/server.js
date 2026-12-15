@@ -10,6 +10,7 @@ import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import basicAuth from "@fastify/basic-auth";
 import rateLimit from "@fastify/rate-limit";
+import { leadIpGuard } from "./lead_guard.js";
 import { q } from "./db.js";
 import { calcEstimate, CATALOG, DEFAULT_CATEGORY, categoryLabel } from "./pricing.js";
 import { notify, formatLead, sendOwnerPhotos } from "./notify.js";
@@ -36,7 +37,7 @@ const ADMIN_PASS = process.env.ADMIN_PASS || "";
 await mkdir(UPLOAD_DIR, { recursive: true });
 
 const app = Fastify({
-  trustProxy: true,
+  trustProxy: ['127.0.0.1', '::1'],
   logger: { level: process.env.LOG_LEVEL || "info" },
   bodyLimit: 128 * 1024,
 });
@@ -265,6 +266,9 @@ async function createOrder(req, reply) {
 
   const nphone = normalizeOrderPhone(phone);
   if (!nphone) return reply.code(400).send({ ok: false, error: ORDER_PHONE_ERROR });
+  const blockedClient = await q('SELECT 1 FROM clients WHERE phone = $1 AND blocked', [nphone]);
+  if (blockedClient.rowCount)
+    return reply.code(403).send({ ok: false, error: 'Приём заявок ограничен. Обратитесь в поддержку.' });
 
   const address = clean(b.address, 300) || null;
   const district = clean(b.district, 80) || null;
@@ -298,10 +302,12 @@ async function createOrder(req, reply) {
        SET name = EXCLUDED.name,
            ref = COALESCE(clients.ref, EXCLUDED.ref),
            last_seen_at = now()
+     WHERE NOT clients.blocked
      RETURNING id, token`,
     [nphone, name, newToken(), refValid],
   );
   const client = cli.rows[0];
+  if (!client) return reply.code(403).send({ ok: false, error: 'Приём заявок ограничен. Обратитесь в поддержку.' });
   const visitCookie = req.cookies?.[QR_VISIT_COOKIE] || "";
   const qrVisitToken = /^[0-9a-f]{48}$/.test(visitCookie) ? visitCookie : null;
 
@@ -369,8 +375,13 @@ async function createOrder(req, reply) {
     estimate: { low: est.low, high: est.high },
   };
 }
-app.post("/api/orders", createOrder);
-app.post("/api/lead", createOrder); // алиас Этапа 1
+const leadOptions = {
+  config: { rateLimit: { max: 10, timeWindow: '10 minutes', groupId: 'lead-create',
+    errorResponseBuilder: () => ({ statusCode: 429, error: 'Слишком много попыток. Попробуйте через 10 минут.' }) } },
+  onRequest: async (req, reply) => leadIpGuard(req, reply, q),
+};
+app.post("/api/orders", leadOptions, createOrder);
+app.post("/api/lead", leadOptions, createOrder); // общий лимит обоих адресов
 
 // ---- клиент: /api/z/* (просмотр без барьера, действия — 4 цифры телефона) ----
 registerClientRoutes(app);
