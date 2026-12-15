@@ -45,7 +45,7 @@ export default function registerClientRoutes(app) {
         `SELECT f.id, f.order_id, f.price_rub, f.note, f.master_id, f.can_start_at,
                 m.photo_url, m.experience_years,
                 (SELECT count(*)::int FROM reviews r WHERE r.target_type='master' AND r.target_id=m.id AND r.author_type='client' AND r.visible) AS reviews_count,
-                m.name AS m_name, m.rating_avg, m.verified
+                m.name AS m_name, m.rating_avg, m.verified, m.is_top_master
            FROM offers f JOIN masters m ON m.id = f.master_id
           WHERE f.order_id = ANY($1) AND f.status = 'active'
           ORDER BY f.price_rub ASC`,
@@ -56,7 +56,7 @@ export default function registerClientRoutes(app) {
           id: Number(o.id), price_rub: o.price_rub, note: o.note, can_start_at: o.can_start_at,
           master: {
             id: Number(o.master_id),
-            name: o.m_name, rating_avg: Number(o.rating_avg),
+            name: o.m_name, rating_avg: Number(o.rating_avg), is_top_master: o.is_top_master,
             verified: o.verified, photo_url: o.photo_url, experience_years: o.experience_years, reviews_count: o.reviews_count,
           },
         });

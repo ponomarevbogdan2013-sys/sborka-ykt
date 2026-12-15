@@ -109,7 +109,10 @@
     return `<article class="card dm-section dm-offer" data-mprof="${mst.id}" data-offer="${off.id}">
       <div class="dm-person">
         <div class="av">${mst.photo_url?`<img src="${esc(mst.photo_url)}" alt="">`:esc((mst.name||'М').slice(0,1))}</div>
-        <div><strong>${esc(mst.name||'Мастер')} ${mst.verified?VERIF:''}</strong>
+        <div><div class="dm-offer-name">
+          <strong>${esc(mst.name||'Мастер')} ${mst.verified?VERIF:''}</strong>
+          ${mst.is_top_master?'<span class="badge b-new">Топ-мастер</span>':''}
+        </div>
           <div class="dm-sub"><b>★ ${Number(mst.rating_avg||5).toFixed(1).replace('.',',')}</b> · ${reviews}${exp}</div></div>
       </div>
       <div class="dm-pair"><div><small>Цена</small><strong>${fmt(off.price_rub)}</strong></div>

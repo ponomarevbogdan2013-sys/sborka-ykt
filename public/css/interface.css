@@ -42,6 +42,8 @@
 .dm-pair small{display:block;margin-bottom:3px}
 .dm-pair strong{font-size:19px;line-height:1.2}
 .dm-offer{cursor:pointer}
+.dm-offer-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.dm-offer-name .badge{white-space:nowrap}
 .dm-offer p{margin:10px 0 2px;line-height:1.45;white-space:pre-line}
 .dm-offer .btn{min-height:48px;margin-top:0}
 .dm-link{background:none;border:none;padding:0;color:var(--navy);font:inherit;font-weight:650;cursor:pointer;text-align:left}
