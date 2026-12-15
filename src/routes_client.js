@@ -79,7 +79,7 @@ export default function registerClientRoutes(app) {
     return {
       client: { name: c.name, phone: c.phone },   // телефон — для подстановки в новую заявку (кросс-продажа)
       orders: orders.map((o) => {
-        const m = o.assigned_master_id ? masterById[o.assigned_master_id] : null;
+        const m = o.assigned_master_id && o.status !== 'duplicate' ? masterById[o.assigned_master_id] : null;
         return {
           id: Number(o.id),
           status: o.status,

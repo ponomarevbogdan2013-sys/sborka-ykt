@@ -266,7 +266,7 @@ export default function registerAdminRoutes(app) {
     const sf = new Date(process.env.STATS_FROM || 0);
     const statsFrom = isNaN(sf) ? new Date(0) : sf;
     const NOTEST = `COALESCE(o.name, '') !~* '(тест|test)'`;
-    const REAL = `o.status <> 'spam' AND ${NOTEST} AND o.created_at >= '${statsFrom.toISOString()}'::timestamptz`;
+    const REAL = `o.status NOT IN ('spam','duplicate') AND ${NOTEST} AND o.created_at >= '${statsFrom.toISOString()}'::timestamptz`;
     // Выбор сохраняется в истории и после возврата в поиск. Несколько выборов дают одну заявку.
     const CLIENT_CHOICE = `EXISTS (
       SELECT 1 FROM deal_events e WHERE e.order_id = o.id

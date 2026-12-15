@@ -74,7 +74,7 @@
   const dateRu=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?m[3]+'.'+m[2]+'.'+m[1]:'';};
   const catLine=o=>[o.category_label,dateRu(o.preferred_date)].filter(Boolean).map(esc).join(' · ');
   function title(o){return o.title||(o.items||[]).map(i=>i.nm+(i.qty>1?' ×'+i.qty:'')).join(', ')||'Заказ';}
-  const bStatus={open:['b-new','Ждёт откликов'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],en_route:['b-prog','Договорились'],working:['b-prog','Договорились'],done:['b-done','Выполнено'],cancelled:['b-muted','Заявка отменена'],expired:['b-muted','Срок заявки истёк']};
+  const bStatus={open:['b-new','Ждёт откликов'],assigned:['b-prog','Мастер назначен'],agreed:['b-prog','Договорились'],en_route:['b-prog','Договорились'],working:['b-prog','Договорились'],done:['b-done','Выполнено'],cancelled:['b-muted','Заявка отменена'],duplicate:['b-muted','Повторная заявка'],expired:['b-muted','Срок заявки истёк']};
   function countWord(n,one,few,many){
     return n+' '+(n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many);
   }

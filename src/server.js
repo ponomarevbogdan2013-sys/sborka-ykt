@@ -406,7 +406,7 @@ async function adminOrders(req) {
 app.get("/api/admin/orders", { onRequest: app.basicAuth }, adminOrders);
 app.get("/api/admin/leads", { onRequest: app.basicAuth }, adminOrders); // алиас
 
-const STATUSES = new Set(["open", "assigned", "agreed", "done", "cancelled", "expired", "spam"]);
+const STATUSES = new Set(["open", "assigned", "agreed", "done", "cancelled", "expired", "spam", "duplicate"]);
 app.post("/api/admin/orders/:id/status", { onRequest: app.basicAuth }, async (req, reply) => {
   const id = Number(req.params.id);
   const status = clean(req.body?.status, 20);
@@ -422,9 +422,18 @@ app.post("/api/admin/orders/:id/status", { onRequest: app.basicAuth }, async (re
        WHERE id = $2 AND ($1 <> 'agreed' OR (scheduled_at IS NOT NULL AND agreed_price_rub > 0))
          AND ($1 <> 'assigned' OR assigned_master_id IS NOT NULL)
        RETURNING id
+     ), closed_offers AS (
+       UPDATE offers SET status = 'expired'
+       WHERE $1 = 'duplicate' AND order_id IN (SELECT id FROM changed) AND status = 'active'
+     ), skipped_notifications AS (
+       UPDATE notifications SET status = 'skipped', error = 'Заявка отмечена как дубль'
+       WHERE $1 = 'duplicate' AND status = 'queued'
+         AND payload->>'order_id' IN (SELECT id::text FROM changed)
      )
      INSERT INTO deal_events (order_id, actor_type, to_status, note)
-     SELECT id, 'admin', $1, 'смена статуса вручную' FROM changed`,
+     SELECT id, 'admin', $1,
+       CASE WHEN $1 = 'duplicate' THEN 'Заявка отмечена как дубль' ELSE 'смена статуса вручную' END
+     FROM changed`,
     [status, id],
   );
   if (!updated.rowCount)

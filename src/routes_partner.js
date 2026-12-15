@@ -97,7 +97,7 @@ async function partnerMe(p, req) {
                 COALESCE(SUM(partner_commission_rub) FILTER (WHERE in_work), 0) AS in_work_commission_rub
            FROM (
              SELECT status, partner_commission_rub, status IN ('assigned','agreed','en_route','working') AS in_work
-               FROM orders WHERE ref = ANY($1)
+               FROM orders WHERE ref = ANY($1) AND status <> 'duplicate'
            ) partner_orders
        ) stats`,
     [codes],
@@ -111,7 +111,7 @@ async function partnerMe(p, req) {
       `SELECT p2.code, p2.title, p2.custom_domain, p2.qr_token,
               (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = p2.code) AS clicks,
               (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = p2.code AND via_qr) AS scans,
-              (SELECT COUNT(*)::int FROM orders WHERE ref = p2.code) AS orders_count,
+              (SELECT COUNT(*)::int FROM orders WHERE ref = p2.code AND status <> 'duplicate') AS orders_count,
               (SELECT COUNT(*)::int FROM orders WHERE ref = p2.code AND status = 'done') AS done_count
          FROM partners p2 WHERE p2.code = ANY($1) ORDER BY p2.id`,
       [codes],
@@ -374,7 +374,7 @@ export default function registerPartnerRoutes(app) {
               (SELECT COUNT(*)::int FROM partner_clicks c WHERE c.partner_code = ANY(g.codes)) AS clicks,
               (SELECT COUNT(*)::int FROM partner_clicks c WHERE c.partner_code = ANY(g.codes) AND c.via_qr) AS scans,
               (SELECT COUNT(*)::int FROM clients cl WHERE cl.ref = ANY(g.codes)) AS clients_count,
-              (SELECT COUNT(*)::int FROM orders o WHERE o.ref = ANY(g.codes)) AS orders_count,
+              (SELECT COUNT(*)::int FROM orders o WHERE o.ref = ANY(g.codes) AND o.status <> 'duplicate') AS orders_count,
               (SELECT COUNT(*)::int FROM orders o WHERE o.ref = ANY(g.codes) AND o.status = 'done') AS done_count,
               (SELECT COALESCE(SUM(o.partner_commission_rub),0)::int FROM orders o
                  WHERE o.ref = ANY(g.codes) AND o.status = 'done') AS earned_rub,
@@ -392,7 +392,7 @@ export default function registerPartnerRoutes(app) {
       `SELECT k.code, k.title, k.parent_code, k.custom_domain, k.qr_token,
               (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = k.code) AS clicks,
               (SELECT COUNT(*)::int FROM partner_clicks WHERE partner_code = k.code AND via_qr) AS scans,
-              (SELECT COUNT(*)::int FROM orders WHERE ref = k.code) AS orders_count,
+              (SELECT COUNT(*)::int FROM orders WHERE ref = k.code AND status <> 'duplicate') AS orders_count,
               (SELECT COUNT(*)::int FROM orders WHERE ref = k.code AND status = 'done') AS done_count,
               (SELECT COALESCE(SUM(o.partner_commission_rub),0)::int FROM orders o
                  WHERE o.ref = k.code AND o.status = 'done') AS earned_rub
@@ -512,7 +512,7 @@ export default function registerPartnerRoutes(app) {
               o.created_at, o.scheduled_at, o.completed_at, p.title AS location_title
          FROM orders o
          LEFT JOIN partners p ON p.code = o.ref
-        WHERE o.ref = ANY($1)
+        WHERE o.ref = ANY($1) AND o.status <> 'duplicate'
           AND ($2::text[] IS NULL OR o.status = ANY($2))
           AND ($3::bigint IS NULL OR (o.created_at, o.id) < (
             SELECT cursor_order.created_at, cursor_order.id FROM orders cursor_order

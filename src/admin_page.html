@@ -116,10 +116,10 @@ const show=(...kids)=>view.replaceChildren(...kids.flat(Infinity).filter(c=>c&&c
 const TZ='Asia/Yakutsk';
 const fmt=d=>new Date(d).toLocaleString('ru-RU',{timeZone:TZ,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const rub=n=>n==null?'—':Number(n).toLocaleString('ru-RU')+' ₽';
-const STATUS={open:'Поиск мастера',assigned:'Мастер назначен',agreed:'Договорились',en_route:'Мастер выехал',working:'В работе',done:'Выполнен',cancelled:'Отменён',expired:'Истёк',spam:'Спам'};
+const STATUS={open:'Поиск мастера',assigned:'Мастер назначен',agreed:'Договорились',en_route:'Мастер выехал',working:'В работе',done:'Выполнен',cancelled:'Отменён',expired:'Истёк',spam:'Спам',duplicate:'Дубль'};
 const CAT={furniture:'Мебель',doors:'Двери',plumbing:'Сантехника'};
 const catName=c=>CAT[c]||c||'—';
-const BADGE={open:'b-new',assigned:'b-prog',agreed:'b-prog',en_route:'b-prog',working:'b-prog',done:'b-done',cancelled:'b-bad',expired:'b-bad',spam:'b-bad'};
+const BADGE={open:'b-new',assigned:'b-prog',agreed:'b-prog',en_route:'b-prog',working:'b-prog',done:'b-done',cancelled:'b-bad',expired:'b-bad',spam:'b-bad',duplicate:'b-bad'};
 
 // Все данные (имена клиентов и мастеров вводят пользователи) вставляем только как текст.
 function h(tag,attrs,...kids){
@@ -208,12 +208,12 @@ const ORDER_LANES=[['new','Новые'],['work','В работе'],['commission'
 // Заказ целиком одной карточкой: клиент, что заказал, когда, фото, комментарий, мастер и деньги, все отклики.
 function orderDetails(o,reload){
   const manualStates=Object.entries(STATUS).filter(([key])=>key!==o.status&&
-    !['en_route','working'].includes(key)&&(key!=='agreed'||o.scheduled_at)&&(key!=='assigned'||o.assigned_master_id));
+    (!inArchive(o)||key==='duplicate')&&!['en_route','working'].includes(key)&&(key!=='agreed'||o.scheduled_at)&&(key!=='assigned'||o.assigned_master_id));
   const sel=h('select',{'aria-label':'Сменить статус'},h('option',{value:''},'Сменить статус…'),
     manualStates.map(([k,l])=>h('option',{value:k},l)));
   sel.onchange=async()=>{
     if(!sel.value)return;
-    if(!confirm(`Заявка #${o.id}: поставить статус «${STATUS[sel.value]}»?\nМастеру и клиенту уведомление не уйдёт.`)){sel.value='';return;}
+    if(!confirm(`Заявка #${o.id}: поставить статус «${STATUS[sel.value]}»?\n${sel.value==='duplicate'?'Заявка будет в архиве и исчезнет из статистики.':'Мастеру и клиенту уведомление не уйдёт.'}`)){sel.value='';return;}
     try{await api(`/api/admin/orders/${o.id}/status`,{method:'POST',body:JSON.stringify({status:sel.value})});reload();}catch(x){err(x.message);}
   };
   const ph=tel(o.phone);
@@ -241,7 +241,7 @@ function orderDetails(o,reload){
         h('span',null,f.master_name,f.verified?' ✓':'',` ${tel(f.master_phone)}`,f.note&&` — «${f.note}»`),
         h('span',null,h('span',{class:'sum'},rub(f.price)),` · ${OFFER_ST[f.status]||f.status} · ${fmt(f.at)}`)))]:h('div',{class:'sub',style:'margin:0'},'Откликов пока нет',hanging&&o.expires_at&&` · заявка истекает ${fmt(o.expires_at)}`)),
     o.last_at&&h('div',{class:'sub'},`Последнее событие ${fmt(o.last_at)}`,o.last_note?`: ${o.last_note}`:o.last_status?`: ${STATUS[o.last_status]||o.last_status}`:''),
-    h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),!inArchive(o)&&sel));
+    h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки'),manualStates.length>0&&sel));
 }
 function commissionEditor(o,reload){
   const input=h('input',{id:'commission-'+o.id,class:'inp',type:'number',inputmode:'numeric',min:0,max:9999999,step:1,required:true,value:o.commission_rub});
@@ -787,7 +787,7 @@ async function dash(){
       tile('Мастера',`${k.masters_offered} из ${k.masters_active}`,'откликались за период / активных всего')),
 
     h('details',{class:'how'},h('summary',null,'Как считаем'),
-      h('p',null,'Показатели по заявкам считаются по дате их создания. Спам не учитывается. Сутки — по времени Якутска.'),
+      h('p',null,'Показатели по заявкам считаются по дате их создания. Спам и дубли не учитываются. Сутки — по времени Якутска.'),
       h('p',null,'«Заявка → выбор мастера» показывает долю заявок за период, по которым клиент хотя бы раз выбрал мастера. Выбор может произойти позже. Повторный выбор учитываем один раз. Возврат в поиск и отмена сохраняют факт выбора. Ручная смена статуса администратором не считается выбором клиента. Тестовые заявки исключены.'),
       h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
       h('p',null,`Начислено сервису по выполненным заказам за вычетом доли партнёра, включая ещё не оплаченные комиссии. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент сервиса считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят.`),
