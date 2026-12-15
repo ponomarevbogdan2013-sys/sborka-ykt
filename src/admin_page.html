@@ -61,10 +61,6 @@
   .kpi .s{font-size:11.5px;color:var(--faint);margin-top:4px;line-height:1.35}
   .kpi.hero{border-color:var(--amber)}
   .kpi.hero .v{font-size:32px}
-  .grp{display:flex;align-items:center;gap:8px;margin:14px 0 2px;font-size:14px}
-  .grp .cnt{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:20px;background:var(--card2);color:var(--muted)}
-  .grp .cnt.hot{background:var(--amber);color:#3a2405}
-  .okline{font-size:13px;color:var(--muted);padding:8px 0}
   .fr{margin:10px 0}
   .fr .nm{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;margin-bottom:4px}
   .fr .nm span{color:var(--muted);font-weight:500;font-size:12px}
@@ -298,7 +294,8 @@ function restoreControl(o){
 function orderTicket(o){
   const items=(o.items||[]).map(i=>i.nm+qtyTxt(i)).join(', ');
   const age=(Date.now()-Date.parse(o.status==='assigned'?(o.contact_revealed_at||o.created_at):o.created_at))/3600000;
-  const stalled=o.status==='assigned'&&age>=1?'Нет договорённости больше часа':
+  const assignedAt=o.status==='assigned'?Date.parse(o.contact_revealed_at||o.created_at):NaN;
+  const stalled=
     o.status==='open'&&age>=(o.offers.some(f=>f.status==='active')?6:2)?'В поиске '+dur(age*60):
     o.status==='agreed'&&o.scheduled_at&&Date.parse(o.scheduled_at)<Date.now()-86400000?'Проверьте выполнение':'';
   const waiting=o.board_stage==='commission';
@@ -314,6 +311,7 @@ function orderTicket(o){
         h('div',{class:'sub'},h('span',{class:'badge '+(o.status==='open'&&o.offers.some(f=>f.status==='active')?'b-prog':BADGE[o.status]||'b-bad')},dealStatus(o)||o.status)),
         h('div',{class:'sub'},[o.name,o.master_name,catName(o.category)].filter(Boolean).join(' · ')),
         h('div',{class:'sub'},o.scheduled_at?'Выезд '+fmt(o.scheduled_at):fmt(o.created_at)),
+        Number.isFinite(assignedAt)&&h('div',{class:'dm-urgent','data-assigned-at':assignedAt,hidden:age<1},agreementWait(assignedAt)),
         stalled&&h('div',{class:'dm-urgent'},stalled),
         o.agreed_price_rub!=null&&h('div',{class:'sub'},'Заказ '+rub(o.agreed_price_rub)),
         o.board_stage!=='commission'&&!canMarkPayment&&o.commission_rub!=null&&h('div',{class:'sum'},'Комиссия '+rub(o.commission_rub)),
@@ -638,13 +636,14 @@ async function notif(){
 
 // ---------- Дашборд ----------
 state.days=30;
-const dur=min=>{
+const agreementWait=since=>'Нет договорённости '+dur(Math.floor((Date.now()-since)/60000),true);
+const dur=(min,exact=false)=>{
   if(min==null)return '—';
   min=Math.max(0,Math.round(min));
   if(min<60)return min+' мин';
   const hr=Math.floor(min/60);
   if(hr<24)return hr+' ч'+(min%60?' '+(min%60)+' мин':'');
-  return Math.floor(hr/24)+' дн'+(hr%24?' '+(hr%24)+' ч':'');
+  return Math.floor(hr/24)+' дн'+(hr%24?' '+(hr%24)+' ч':'')+(exact&&min%60?' '+(min%60)+' мин':'');
 };
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
 const num1=n=>n==null?'—':Number(n).toLocaleString('ru-RU',{maximumFractionDigits:1});
@@ -652,28 +651,6 @@ const plural=(n,[a,b,c])=>{const t=n%100,u=n%10;return n+' '+((t>10&&t<15)?c:u==
 const dm=day=>new Date(day+'T00:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
 const tile=(l,v,s,cls)=>h('div',{class:'kpi'+(cls?' '+cls:'')},h('div',{class:'l'},l),h('div',{class:'v'},v),s&&h('div',{class:'s'},s));
 
-// Пороги «висит долго», в часах: [внимание, срочно]. Меняются здесь.
-const LIM={no:[2,12],pick:[6,24],stall:[24,72]};
-function waitBadge(since,lim){
-  const m=(Date.now()-new Date(since))/60000, hr=m/60;
-  const lvl=hr>=lim[1]?2:hr>=lim[0]?1:0;
-  return h('span',{class:'badge '+(lvl?'danger':'b-prog')},(lvl===2?'СРОЧНО · ':'')+'ждёт '+dur(m));
-}
-function orderRow(o,lim,extra){
-  const ph=tel(o.phone);
-  return h('div',{class:'card row'},
-    h('div',{class:'hd'},h('div',{class:'tt'},`#${o.id} · ${o.name||'клиент'} `,ph&&h('a',{class:'lnk',href:'tel:'+ph},ph)),waitBadge(o.since,lim)),
-    h('div',{class:'sub'},fmt(o.created_at),o.address&&` · ${o.address}`,o.budget_rub>0?` · бюджет ${rub(o.budget_rub)}`:' · Бюджет не указан',extra),
-    photoStrip(o.photos),
-    h('div',{class:'acts'},h('button',{class:'btn ghost',onclick:()=>{state.order=o.id;state.master=null;setTab('journal');}},'История заявки')));
-}
-function attnGroup(title,hint,rows,lim,extraFn){
-  if(!rows.length)return null;
-  return h('div',null,
-    h('div',{class:'grp'},h('b',null,title),h('span',{class:'cnt'+(rows.length?' hot':'')},rows.length)),
-    h('div',{class:'sub',style:'margin:0 0 6px'},hint),
-    rows.length?rows.map(o=>orderRow(o,lim,extraFn(o))):h('div',{class:'okline'},'Таких нет'));
-}
 const qtyTxt=x=>x.qty&&x.qty>1?` × ${x.qty}`:'';
 function funnelRow(name,n,base,prev,first){
   const w=base?Math.round(n/base*62):0;   // полоса занимает до 62% ширины, справа остаётся место под подпись
@@ -713,12 +690,11 @@ function dayTable(rows){
 }
 async function dash(){
   const d=await api('/api/admin/dashboard?days='+state.days);
-  const k=d.kpi,f=d.funnel,fa=d.fate,at=d.attention,qr=d.partner_qr;
+  const k=d.kpi,f=d.funnel,fa=d.fate,qr=d.partner_qr;
   const comTxt=(d.by_category||[]).map(c=>`${catName(c.code).toLowerCase()} ${num1(c.commission_pct)}%`).join(', ');
   const chips=h('div',{class:'chips',style:'margin-bottom:6px'},[[1,'Сегодня'],[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'Всё время']].map(([v,l])=>
     h('button',{type:'button',class:'chip'+(state.days===v?' on':''),onclick:()=>{state.days=v;setTab('dash');}},l)));
   const cash=d.payments,goal=100000;
-  const hot=at.no_offers.length+at.not_chosen.length+at.stalled.length;
   const fateRows=[['Выполнены',fa.done],['В работе у мастера',fa.in_work],['Ещё ищут мастера',fa.open],
     ['Отменены до выбора мастера',fa.cancelled_before],['Отменены после выбора мастера',fa.cancelled_after],['Истекли без сделки',fa.expired]];
   show(
@@ -737,15 +713,6 @@ async function dash(){
       tile('Заявки за период',f.created,'Сделок · '+f.deal+' · Выполнено · '+f.done),
       tile('Заявка → выбор мастера',choicePct(f.selected,f.created),
         f.created?`С выбором мастера · ${f.selected} из ${f.created}`:'За период нет заявок','hero')),
-    h('div',{class:'eyebrow',style:'margin-top:22px'},'Требует внимания сейчас · '+hot),
-    hot?null:h('div',{class:'card row'},h('div',{class:'tt'},'Всё спокойно'),h('div',{class:'sub'},'Нет заявок без откликов, клиентов без выбора и зависших сделок.')),
-    attnGroup('Заявка без откликов','Пока никто не откликнулся. Стоит позвонить мастерам или клиенту.',at.no_offers,LIM.no,()=>''),
-    attnGroup('Есть отклики, клиент не выбрал','Клиент видит цены, но не выбрал мастера — можно напомнить.',at.not_chosen,LIM.pick,
-      o=>` · откликов: ${o.n_offers}, от ${rub(o.min_price)}`),
-    attnGroup('Сделка зависла','Мастер назначен, но больше суток нет новых статусов.',at.stalled,LIM.stall,
-      o=>` · ${STATUS[o.status]||o.status} · мастер ${o.master_name||'—'} ${tel(o.master_phone)} · ${rub(o.agreed_price_rub)}`),
-
-
     h('div',{class:'eyebrow',style:'margin-top:22px'},`По дате создания заявки · ${d.period.days===1?'сегодня':d.period.days?'последние '+d.period.days+' дн.':'за всё время'}`),
     h('div',{class:'kgrid'},
       tile('Начислено сервису',rub(k.profit_done),k.profit_work?`ещё ${rub(k.profit_work)} ждём по заказам в работе`:'по выполненным заказам','hero'),
@@ -791,7 +758,7 @@ async function dash(){
       h('p',null,'«Заявка → выбор мастера» показывает долю заявок за период, по которым клиент хотя бы раз выбрал мастера. Выбор может произойти позже. Повторный выбор учитываем один раз. Возврат в поиск и отмена сохраняют факт выбора. Ручная смена статуса администратором не считается выбором клиента. Тестовые заявки исключены.'),
       h('p',null,'Конверсия QR — доля сканов, после которых в том же браузере оставили хотя бы одну заявку, даже в другой день. Процент относится ко дню скана. В расчёт входят сканы с отслеживанием.'),
       h('p',null,`Начислено сервису по выполненным заказам за вычетом доли партнёра, включая ещё не оплаченные комиссии. Тарифы от цены мастера: ${comTxt}. Если для заявки указана ручная комиссия, берём её. Процент сервиса считается от суммы выполненных заказов. Расходы (реклама, налоги, сервер, уведомления) сюда не входят.`),
-      h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён. Блок «Требует внимания» показывает состояние прямо сейчас и от периода не зависит; пороги «ждёт долго» — 2 и 12 ч для заявок без откликов, 6 и 24 ч для невыбранных, 24 и 72 ч для зависших сделок.')));
+      h('p',null,'Средний чек — средняя цена мастера по сделкам, где мастер выбран и заказ не отменён.')));
 }
 
 const TABS={dash,journal,orders,masters,partners,notif};
@@ -816,7 +783,15 @@ function autoRefresh(){
   if(t==='journal'&&state.jq)return;
   TABS[t]().catch(()=>{});
 }
-setInterval(autoRefresh,15000);
+setInterval(()=>{
+  if(document.hidden)return;
+  for(const badge of view.querySelectorAll('[data-assigned-at]')){
+    const since=Number(badge.dataset.assignedAt);
+    badge.hidden=Date.now()-since<3600000;
+    if(!badge.hidden)badge.textContent=agreementWait(since);
+  }
+  autoRefresh();
+},15000);
 document.addEventListener('visibilitychange',autoRefresh);
 </script>
 </body>

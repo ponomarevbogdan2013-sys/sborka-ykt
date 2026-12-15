@@ -389,31 +389,6 @@ export default function registerAdminRoutes(app) {
       [Math.min(per.days, 90), TZ, qrRows[0]?.day ?? null],
     )).rows.map((row) => ({ ...row, qr: qrByDay.get(row.day) ?? { scans: 0, tracked: 0, converted: 0 } }));
 
-    // «Требует внимания» — состояние на сейчас, от периода не зависит
-    const person = `o.id, o.created_at, o.name, o.phone, o.address, o.budget_rub, o.photos`;
-    const noOffers = (await q(
-      `SELECT ${person}, o.created_at AS since
-         FROM orders o
-        WHERE o.status = 'open' AND ${NOTEST}
-          AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'active')
-        ORDER BY o.created_at`,
-    )).rows;
-    const notChosen = (await q(
-      `SELECT ${person}, min(f.created_at) AS since, count(*)::int AS n_offers, min(f.price_rub) AS min_price
-         FROM orders o JOIN offers f ON f.order_id = o.id AND f.status = 'active'
-        WHERE o.status = 'open' AND ${NOTEST}
-        GROUP BY o.id ORDER BY since`,
-    )).rows;
-    const stalled = (await q(
-      `SELECT ${person}, o.status, o.agreed_price_rub, m.name AS master_name, m.phone AS master_phone,
-              COALESCE((SELECT max(e.at) FROM deal_events e WHERE e.order_id = o.id), o.created_at) AS since
-         FROM orders o LEFT JOIN masters m ON m.id = o.assigned_master_id
-        WHERE o.status IN ('assigned','agreed','en_route','working') AND ${NOTEST}
-          AND COALESCE((SELECT max(e.at) FROM deal_events e WHERE e.order_id = o.id), o.created_at) < now() - interval '24 hours'
-        ORDER BY since`,
-    )).rows;
-    const num = (r) => ({ ...r, id: Number(r.id) });
-
     // Поступления относятся к дате отметки об оплате, независимо от даты создания заявки.
     const payments = (await q(
       `WITH sums AS (
@@ -457,7 +432,6 @@ export default function registerAdminRoutes(app) {
       },
       per_day: perDay,
       partner_qr: partnerQr,
-      attention: { no_offers: noOffers.map(num), not_chosen: notChosen.map(num), stalled: stalled.map(num) },
     };
   });
 
