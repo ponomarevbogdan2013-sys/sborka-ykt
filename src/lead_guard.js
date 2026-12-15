@@ -4,3 +4,10 @@ export async function leadIpGuard(req, reply, query) {
     return reply.code(403).send({ ok: false, error: 'Приём заявок ограничен. Обратитесь в поддержку.' });
   }
 }
+
+export function createLeadOptions(app, query) {
+  // Один экземпляр ограничителя на оба маршрута, включая хранилище счётчика.
+  const throttle = app.rateLimit({ max: 10, timeWindow: '10 minutes',
+    errorResponseBuilder: () => ({ statusCode: 429, error: 'Слишком много попыток. Попробуйте через 10 минут.' }) });
+  return { onRequest: [throttle, async (req, reply) => leadIpGuard(req, reply, query)] };
+}

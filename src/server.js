@@ -10,7 +10,7 @@ import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import basicAuth from "@fastify/basic-auth";
 import rateLimit from "@fastify/rate-limit";
-import { leadIpGuard } from "./lead_guard.js";
+import { createLeadOptions } from "./lead_guard.js";
 import { q } from "./db.js";
 import { calcEstimate, CATALOG, DEFAULT_CATEGORY, categoryLabel } from "./pricing.js";
 import { notify, formatLead, sendOwnerPhotos } from "./notify.js";
@@ -375,11 +375,7 @@ async function createOrder(req, reply) {
     estimate: { low: est.low, high: est.high },
   };
 }
-const leadOptions = {
-  config: { rateLimit: { max: 10, timeWindow: '10 minutes', groupId: 'lead-create',
-    errorResponseBuilder: () => ({ statusCode: 429, error: 'Слишком много попыток. Попробуйте через 10 минут.' }) } },
-  onRequest: async (req, reply) => leadIpGuard(req, reply, q),
-};
+const leadOptions = createLeadOptions(app, q);
 app.post("/api/orders", leadOptions, createOrder);
 app.post("/api/lead", leadOptions, createOrder); // общий лимит обоих адресов
 
