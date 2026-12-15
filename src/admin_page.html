@@ -20,6 +20,8 @@
   .row{padding:13px 15px;margin-bottom:10px}
   .row .hd{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between}
   .row .tt{font-size:14px;font-weight:700;line-height:1.4;min-width:0;overflow-wrap:anywhere}
+  .master-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+  .master-name .badge{white-space:nowrap}
   .row .sub{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
   .row .when{font-size:12px;color:var(--faint);white-space:nowrap}
   .sum{font-weight:800;color:var(--amber-ink);font-variant-numeric:tabular-nums}
@@ -501,6 +503,24 @@ function masterStats(){
     if(e.currentTarget.open&&!rows&&!request)refresh();
   }},h('summary',null,'Статистика по мастерам'),body);
 }
+function topMasterButton(master,badge){
+  const label=()=>master.is_top_master?'Снять статус «Топ-мастер»':'Присвоить статус «Топ-мастер»';
+  const button=h('button',{type:'button',class:'btn ghost'},label());
+  button.onclick=async()=>{
+    button.disabled=true;
+    err('');
+    try{
+      const result=await api(`/api/admin/masters/${master.id}/top-master`,{
+        method:'POST',body:JSON.stringify({is_top_master:!master.is_top_master})
+      });
+      master.is_top_master=result.is_top_master;
+      badge.hidden=!master.is_top_master;
+      button.textContent=label();
+    }catch(x){err(x.message);}
+    finally{button.disabled=false;}
+  };
+  return button;
+}
 async function masters(){
   err('');
   const [{masters:list},jn]=await Promise.all([api('/api/admin/masters'),api('/api/admin/master-join')]);
@@ -535,8 +555,11 @@ async function masters(){
         :h('div',{class:'sub'},'Общая ссылка не настроена: задайте MASTER_JOIN_CODE в файле .env.')),
     h('div',{class:'eyebrow',style:'margin-top:20px'},'Мастера'),
     h('div',{class:'tools'},h('button',{type:'button',class:'btn ghost',style:'width:auto;margin:0',onclick:masters},'Обновить')),
-    list.map(m=>[h('div',{class:'card row'},
-      h('div',{class:'hd'},h('div',{class:'tt'},m.name,m.verified&&' ✓'),h('span',{class:'badge '+(m.status==='active'?'b-done':m.status==='suspended'?'b-bad':'b-prog')},st[m.status]||m.status)),
+    list.map(m=>{
+      const topBadge=h('span',{class:'badge b-new',hidden:!m.is_top_master},'Топ-мастер');
+      return [h('div',{class:'card row'},
+      h('div',{class:'hd'},h('div',{class:'tt master-name'},h('span',null,m.name,m.verified&&' ✓'),topBadge),
+        h('span',{class:'badge '+(m.status==='active'?'b-done':m.status==='suspended'?'b-bad':'b-prog')},st[m.status]||m.status)),
       h('div',{class:'sub'},h('b',null,(m.categories||[]).map(catName).join(', ')||'направления не выбраны'),' · ',tel(m.phone),` · с ${fmt(m.created_at)} · выполнено: ${m.orders_done} · рейтинг ${Number(m.rating_avg).toFixed(1)} (${m.rating_count}) · документов: ${m.documents_count} · переходов по его ссылке клиентам: ${m.ref_clicks}`),
       h('div',{class:'sub'},'WhatsApp / MAX: ',h('b',null,m.messenger_off?'отключены — сообщения о заявках не уходят (пуши и лента работают)':'включены')),
       h('div',{class:'acts'},
@@ -549,6 +572,7 @@ async function masters(){
           try{await api(`/api/admin/masters/${m.id}/messenger`,{method:'POST',body:JSON.stringify({off})});masters();}catch(x){err(x.message);}
         }},m.messenger_off?'Включить WhatsApp/MAX':'Отключить WhatsApp/MAX'),
         h('button',{class:'btn ghost',onclick:async()=>{try{await api(`/api/admin/masters/${m.id}/verify`,{method:'POST',body:JSON.stringify({verified:!m.verified})});masters();}catch(x){err(x.message);}}},m.verified?'Снять «Проверен»':'Отметить «Проверен»'),
+        topMasterButton(m,topBadge),
         m.status==='active'&&h('button',{class:'btn ghost',onclick:async()=>{
           if(!confirm(`Сбросить пароль мастеру ${m.name}? Старый пароль перестанет работать, нужно будет сразу отдать ему новую ссылку.`))return;
           try{err('');const r=await api(`/api/admin/masters/${m.id}/reset-password`,{method:'POST'});
@@ -565,7 +589,8 @@ async function masters(){
       state.resetLinks&&state.resetLinks[m.id]&&inviteCard({title:`Сброс пароля для ${m.name}`,url:state.resetLinks[m.id],file:`sborka-reset-master-${m.id}.png`,
         hello:`${m.name}, вот ссылка — откройте и задайте новый пароль в Дом Мастеров.`,
         note:'Ссылка одноразовая: перестанет работать, как только мастер зайдёт по ней и задаст пароль.',
-        onClose:()=>{delete state.resetLinks[m.id];masters();}})]));
+        onClose:()=>{delete state.resetLinks[m.id];masters();}})];
+    }));
 }
 
 // ---------- Партнёры ----------

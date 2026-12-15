@@ -204,7 +204,7 @@ export default function registerMasterRoutes(app) {
     let where = "";
     if (status) { params.push(status); where = "WHERE status = $1"; }
     const r = await q(
-      `SELECT id, created_at, phone, name, status, verified, verified_at,
+      `SELECT id, created_at, phone, name, status, verified, verified_at, is_top_master,
               rating_avg, rating_count, orders_done, ref_code, messenger_off,
               (invite_token IS NOT NULL) AS invite_pending,
               CASE WHEN status = 'invited' THEN invite_token END AS invite_token,
@@ -245,6 +245,16 @@ export default function registerMasterRoutes(app) {
       await q(`UPDATE master_documents SET status='accepted', reviewed_at=now() WHERE master_id=$1`, [id]).catch(() => {});
     }
     return { ok: true, id, verified };
+  });
+
+  app.post("/api/admin/masters/:id/top-master", { onRequest: app.basicAuth }, async (req, reply) => {
+    const id = Number(req.params.id);
+    const top = req.body?.is_top_master;
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof top !== "boolean")
+      return reply.code(400).send({ ok: false, error: "Укажите мастера и состояние отметки «Топ-мастер»" });
+    const result = await q("UPDATE masters SET is_top_master = $1 WHERE id = $2 RETURNING is_top_master", [top, id]);
+    if (!result.rowCount) return reply.code(404).send({ ok: false, error: "Мастер не найден" });
+    return { ok: true, id, is_top_master: result.rows[0].is_top_master };
   });
 
   app.post("/api/admin/masters/:id/status", { onRequest: app.basicAuth }, async (req, reply) => {
