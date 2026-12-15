@@ -84,6 +84,17 @@
   @media(max-width:390px){.daily-table th,.daily-table td{padding:6px 2px;font-size:12px;overflow-wrap:normal}}
   .daily-table th:first-child,.daily-table td:first-child{text-align:left}
   details.daily-details summary{min-height:44px;padding:12px 0}
+  .master-stats summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700}
+  .master-stats .daily-table small{display:block;color:var(--muted)}
+  @media(max-width:600px){
+    .master-stats table,.master-stats tbody{display:block}
+    .master-stats thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    .master-stats tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;border-top:1px solid var(--line);padding:10px 0}
+    .master-stats tbody th,.master-stats tbody td{text-align:left;border:0;overflow-wrap:anywhere}
+    .master-stats tbody th{grid-column:1/-1}
+    .master-stats td::before{display:block;content:attr(data-stage);font-size:12px;color:var(--muted)}
+    .master-stats .daily-table small{display:inline;margin-left:6px}
+  }
 </style>
 <link rel="stylesheet" href="/css/interface.css?v=20261214a">
 </head>
@@ -443,6 +454,53 @@ function inviteCard(o){
       h('img',{src:qr,alt:'QR-код приглашения',width:200,height:200,style:'border-radius:12px;border:1px solid var(--line)'}),
       h('div',{class:'acts',style:'flex-direction:column;align-items:stretch;margin:0'},share,save,cpMsg)));
 }
+function masterStats(){
+  const stages=[['offered','Откликнулся','clients'],['taken','Взял в работу','offered'],
+    ['agreed','Договорился','taken'],['done','Выполнил','agreed']];
+  const percent=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1});
+  const body=h('div');
+  const caption=h('p',{class:'sub'});
+  const result=h('div',{'aria-live':'polite'});
+  let rows=null, request=0;
+  const period=h('select',{class:'inp',id:'masterPeriod',onchange:()=>refresh()},
+    h('option',{value:'30'},'30 полных дней'),h('option',{value:'today'},'Сегодня'),h('option',{value:'all'},'Всё время'));
+  const sort=h('select',{class:'inp',id:'masterSort',onchange:()=>{state.masterSort=sort.value;render();}},
+    stages.map(([key,label])=>['шт.','%'].map((unit,i)=>h('option',{value:key+(i?'_pct':'')},label+' · '+unit))));
+  period.value=state.masterPeriod||'30';
+  sort.value=state.masterSort||'offered';
+  function render(){
+    if(!rows)return;
+    const [key,unit]=sort.value.split('_');
+    const base=stages.find(s=>s[0]===key)[2];
+    const score=m=>unit==='pct'?(m[base]?m[key]/m[base]:-1):m[key];
+    const ranked=[...rows].sort((a,b)=>score(b)-score(a)||b[key]-a[key]||a.name.localeCompare(b.name,'ru')||a.id-b.id);
+    result.replaceChildren(ranked.length?h('table',{class:'daily-table'},
+      h('thead',null,h('tr',null,['Мастер',...stages.map(s=>s[1])].map(s=>h('th',{scope:'col'},s)))),
+      h('tbody',null,ranked.map(m=>h('tr',null,h('th',{scope:'row'},m.name),
+        stages.map(([k,label,den])=>h('td',{'data-stage':label},m[k]+' шт.',
+          h('small',null,m[den]?percent.format(m[k]/m[den]):'—'))))))):h('p',{class:'sub'},'Мастеров пока нет.'));
+  }
+  async function refresh(){
+    const current=++request;
+    state.masterPeriod=period.value;
+    rows=null;
+    caption.textContent='';
+    result.textContent='Загрузка…';
+    try{
+      const data=await api('/api/admin/master-stats?period='+period.value);
+      if(current!==request)return;
+      rows=data.masters;
+      caption.textContent='По дате заявки, время Якутска. Один телефон — один клиент. Отклики считаем от всех клиентов за период ('+
+        (rows[0]?.clients||0)+'), каждый следующий процент — от предыдущего этапа этого мастера.';
+      render();
+    }catch(x){if(current===request)result.replaceChildren(x.message+' ',h('button',{class:'chip',onclick:refresh},'Повторить'));}
+  }
+  body.append(h('div',{class:'tools'},h('label',{for:'masterPeriod'},'Период'),period),
+    h('div',{class:'tools'},h('label',{for:'masterSort'},'По убыванию'),sort),caption,result);
+  return h('details',{class:'card row master-stats',ontoggle:e=>{
+    if(e.currentTarget.open&&!rows&&!request)refresh();
+  }},h('summary',null,'Статистика по мастерам'),body);
+}
 async function masters(){
   err('');
   const [{masters:list},jn]=await Promise.all([api('/api/admin/masters'),api('/api/admin/master-join')]);
@@ -463,6 +521,7 @@ async function masters(){
     }catch(x){err(x.message);}
   };
   show(
+    masterStats(),
     h('div',{class:'eyebrow'},'Пригласить мастера'),
     h('div',{class:'card row'},
       h('div',{class:'sub',style:'margin:0 0 8px'},'Укажите имя и телефон — получите одноразовую ссылку и QR-код: их можно сохранить или сразу отправить мастеру.'),

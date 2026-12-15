@@ -59,6 +59,61 @@ export default function registerAdminRoutes(app) {
     return reply.type("image/png").header("Cache-Control", "private, max-age=3600").send(png);
   });
 
+  app.get("/api/admin/master-stats", { onRequest: app.basicAuth }, async (req) => {
+    const period = ["today", "all"].includes(req.query?.period) ? req.query.period : "30";
+    const cutoff = new Date(process.env.STATS_FROM || 0);
+    const result = await q(
+      `WITH bounds AS (
+         SELECT (now() AT TIME ZONE 'Asia/Yakutsk')::date AS today
+       ), cohort AS (
+         SELECT o.id, o.status, o.assigned_master_id, o.chosen_offer_id,
+                right(p.digits, 10) AS phone_key
+           FROM orders o CROSS JOIN bounds
+           CROSS JOIN LATERAL (SELECT regexp_replace(o.phone, '[^0-9]', '', 'g') AS digits) p
+          WHERE o.status NOT IN ('spam','duplicate') AND coalesce(o.name,'') !~* '(тест|test)'
+            AND p.digits ~ '^([78])?[0-9]{10}$' AND o.created_at >= $2::timestamptz
+            AND ($1 = 'all' OR o.created_at >=
+                 (CASE WHEN $1 = 'today' THEN today ELSE today - 30 END)::timestamp AT TIME ZONE 'Asia/Yakutsk')
+            AND ($1 <> '30' OR o.created_at < today::timestamp AT TIME ZONE 'Asia/Yakutsk')
+       ), notices AS (
+         SELECT o.id, n.recipient_id AS master_id,
+                bool_or(n.template = 'order_assigned') AS chosen,
+                bool_or(n.template = 'order_agreed') AS agreed
+           FROM cohort o JOIN notifications n ON n.payload->>'order_id' = o.id::text
+          WHERE n.recipient_type = 'master' AND n.template IN ('order_assigned','order_agreed')
+          GROUP BY o.id, n.recipient_id
+       ), actions AS (
+         SELECT o.id, e.actor_id AS master_id,
+                bool_or(e.to_status IN ('agreed','en_route','working','done')) AS progressed,
+                bool_or(e.to_status = 'done') AS finished
+           FROM cohort o JOIN deal_events e ON e.order_id = o.id
+          WHERE e.actor_type = 'master' AND e.to_status IS NOT NULL
+          GROUP BY o.id, e.actor_id
+       ), flags AS (
+         SELECT f.master_id, o.phone_key,
+                (o.chosen_offer_id = f.id OR f.status IN ('accepted','declined') OR n.chosen) AS chosen,
+                (a.progressed OR n.agreed OR
+                 (o.assigned_master_id = f.master_id AND o.status IN ('agreed','en_route','working'))) AS agreed,
+                (a.finished OR (o.assigned_master_id = f.master_id AND o.status = 'done')) AS finished
+           FROM cohort o JOIN offers f ON f.order_id = o.id
+           LEFT JOIN notices n ON n.id = o.id AND n.master_id = f.master_id
+           LEFT JOIN actions a ON a.id = o.id AND a.master_id = f.master_id
+       ), totals AS (
+         SELECT master_id, count(DISTINCT phone_key)::int AS offered,
+                count(DISTINCT phone_key) FILTER (WHERE chosen OR agreed)::int AS taken,
+                count(DISTINCT phone_key) FILTER (WHERE agreed)::int AS agreed,
+                count(DISTINCT phone_key) FILTER (WHERE agreed AND finished)::int AS done
+           FROM flags GROUP BY master_id
+       )
+       SELECT m.id, m.name, coalesce(t.offered,0) AS offered, coalesce(t.taken,0) AS taken,
+              coalesce(t.agreed,0) AS agreed, coalesce(t.done,0) AS done,
+              (SELECT count(DISTINCT phone_key)::int FROM cohort) AS clients
+         FROM masters m LEFT JOIN totals t ON t.master_id = m.id`,
+      [period, isNaN(cutoff) ? new Date(0) : cutoff],
+    );
+    return { masters: result.rows };
+  });
+
   // Единый журнал: события заказов (заявка, отклик, выбор, статусы, отмена, отзыв, ручные правки) + новые мастера.
   app.get("/api/admin/journal", { onRequest: app.basicAuth }, async (req) => {
     const limit = Math.min(500, Math.max(1, toInt(req.query?.limit, 500) || 200));
