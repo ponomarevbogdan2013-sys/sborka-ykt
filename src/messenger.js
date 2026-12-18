@@ -23,6 +23,7 @@ import { normPhone, clean, isTestName, newToken } from "./util.js";
 import { hashRecoveryToken } from "./auth.js";
 import { categoryLabel } from "./pricing.js";
 import { AGREEMENT_REMINDER, agreementReminderText, agreementStillPending } from "./order_agreement.js";
+import { MASTER_FOLLOWUP, masterFollowupStillValid } from "./master_followup.js";
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), "messenger_page.html");
 
@@ -229,6 +230,18 @@ async function processMasterRow(n) {
   if (!m || m.status !== "active") { await setRow(n.id, "skipped", { error: "мастер не активен" }); return false; }
   // владелец отключил мастеру WhatsApp/MAX — не шлём, в т.ч. то, что уже стояло в очереди
   if (m.messenger_off) { await setRow(n.id, "skipped", { error: "мастеру отключены WhatsApp/MAX" }); return false; }
+  if (n.template === MASTER_FOLLOWUP) {
+    if (MODE !== "live" || !(await masterFollowupStillValid(n))) {
+      await setRow(n.id, "skipped", { error: "Режим отправки, статусы или суммы изменились. Сформируйте новый предпросмотр" });
+      return false;
+    }
+    const result = await deliver({ phone: normPhone(m.phone), text: n.payload.text, noOwner: true });
+    await setRow(n.id, result.ok ? "sent" : "failed", {
+      channel: result.via || "messenger",
+      error: result.ok ? null : result.attempts.join("; "),
+    });
+    return true;
+  }
   const o = (await q(
     `SELECT id, status, name, phone, address, district, preferred_date, preferred_time, budget_rub, assigned_master_id,
             category

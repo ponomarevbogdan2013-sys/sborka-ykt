@@ -760,26 +760,30 @@ export default function registerMasterRoutes(app) {
     if (Number(o.assigned_master_id) !== masterId)
       return reply.code(403).send({ ok: false, error: "не ваш заказ" });
     if (o.status === want) return { ok: true, status: want };
-    if (want === "agreed" ? o.status !== "assigned" : !COMPLETABLE.includes(o.status))
+    const alreadyDone = want === "done" && o.status === "assigned" && req.body?.already_done === true;
+    if (want === "agreed" ? o.status !== "assigned" : !alreadyDone && !COMPLETABLE.includes(o.status))
       return reply.code(409).send({ ok: false, error: "Сначала укажите условия договорённости" });
 
     let scheduledAt = null;
     let price = null;
     let note = null;
-    if (want === "agreed") {
+    if (want === "agreed" || alreadyDone) {
       const { visit_date: date, visit_time: time, price_rub: amount } = req.body;
       const day = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00Z") : null;
       if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date || date.startsWith("0000")
           || typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
-        return reply.code(400).send({ ok: false, error: "Укажите дату и время выезда" });
+        return reply.code(400).send({ ok: false, error: alreadyDone ? "Укажите фактические дату и время работы" : "Укажите дату и время выезда" });
       if (!Number.isSafeInteger(amount) || amount < 300 || amount > 9_999_999)
         return reply.code(400).send({ ok: false, error: "Укажите итоговую сумму от 300 до 9 999 999 ₽" });
 
       scheduledAt = (await q(`SELECT ($1::date + $2::time) AT TIME ZONE 'Asia/Yakutsk' AS at`,[date,time])).rows[0].at;
-      if (scheduledAt.getTime() < Math.floor(Date.now()/60_000)*60_000)
+      const currentMinute = Math.floor(Date.now() / 60_000) * 60_000;
+      if (alreadyDone && scheduledAt.getTime() > currentMinute)
+        return reply.code(400).send({ ok: false, error: "Укажите фактическое время работы. Оно должно быть в прошлом или сейчас." });
+      if (!alreadyDone && scheduledAt.getTime() < currentMinute)
         return reply.code(400).send({ ok: false, error: "Укажите время выезда, которое ещё не прошло" });
       price = amount;
-      note = `Выезд ${date} ${time}, итоговая сумма ${amount} ₽`;
+      note = `${alreadyDone ? "Работа выполнена" : "Выезд"} ${date} ${time}, итоговая сумма ${amount} ₽`;
     }
 
     const upd = await q(
@@ -793,7 +797,7 @@ export default function registerMasterRoutes(app) {
            partner_commission_rub = CASE WHEN $5 IS NULL OR $5 = agreed_price_rub THEN partner_commission_rub
              ELSE ROUND($5 * COALESCE(partner_pct_at_choice / 100,
                         partner_commission_rub::numeric / NULLIF(agreed_price_rub, 0)))::int END,
-           completed_at = CASE WHEN $3 = 'done' THEN now() ELSE completed_at END,
+           completed_at = CASE WHEN $3 = 'done' THEN COALESCE($4::timestamptz, now()) ELSE completed_at END,
            commission_due_at = CASE WHEN $3 = 'done' THEN COALESCE(commission_due_at, now()) ELSE commission_due_at END
          WHERE id = $1 AND assigned_master_id = $2 AND status = $6
          RETURNING id

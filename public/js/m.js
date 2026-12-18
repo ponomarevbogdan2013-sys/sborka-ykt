@@ -503,21 +503,22 @@ async function loadDeals(force=false){
     deals.forEach(d=>{const box=list.querySelector('[data-dph="'+d.id+'"]');if(box)photoTiles(box,d.photos);});
   }catch(e){}
 }
-function agreementForm(d){
+function agreementForm(d,alreadyDone=false){
+  const fieldId=d.id+(alreadyDone?'done':'');
   return `<details class="agreement">
-    <summary class="btn primary">Договорились</summary>
-    <form data-agreement="${d.id}">
+    <summary class="btn ${alreadyDone?'outline':'primary'}">${alreadyDone?'Работа уже выполнена':'Договорились'}</summary>
+    <form data-agreement="${d.id}" data-mode="${alreadyDone?'done':'agreed'}">
       <div class="date-time-fields"><div class="field">
-        <label for="visit-date-${d.id}">Дата выезда</label>
-        <div class="inp date-time-input"><input id="visit-date-${d.id}" name="visit_date" type="date" required></div>
+        <label for="visit-date-${fieldId}">${alreadyDone?'Дата работы':'Дата выезда'}</label>
+        <div class="inp date-time-input"><input id="visit-date-${fieldId}" name="visit_date" type="date" required></div>
       </div>
       <div class="field">
-        <label for="visit-time-${d.id}">Время по Якутску</label>
-        <div class="inp date-time-input"><input id="visit-time-${d.id}" name="visit_time" type="time" required></div>
+        <label for="visit-time-${fieldId}">Время по Якутску</label>
+        <div class="inp date-time-input"><input id="visit-time-${fieldId}" name="visit_time" type="time" required></div>
       </div>
-      </div><div class="field"><label for="visit-price-${d.id}">Итоговая сумма, ₽</label><input id="visit-price-${d.id}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
+      </div><div class="field"><label for="visit-price-${fieldId}">Итоговая сумма, ₽</label><input id="visit-price-${fieldId}" class="inp" name="price_rub" type="number" inputmode="numeric" min="300" max="9999999" step="1" required></div>
       <div class="formerr" role="alert" hidden></div>
-      <button class="btn primary" type="submit">Подтвердить договорённость</button>
+      <button class="btn primary" type="submit">${alreadyDone?'Отметить выполненным':'Подтвердить договорённость'}</button>
     </form>
   </details>`;
 }
@@ -528,7 +529,8 @@ async function submitAgreement(e,form){
   button.disabled=true;error.hidden=true;
   try{
     await jpost('/master/deals/'+form.dataset.agreement+'/status',{
-      status:'agreed',
+      status:form.dataset.mode,
+      already_done:form.dataset.mode==='done',
       visit_date:fields.get('visit_date'),
       visit_time:fields.get('visit_time'),
       price_rub:Number(fields.get('price_rub')),
@@ -561,7 +563,7 @@ function dealCard(d){
     ${d.scheduled_at?`<div class="dm-info dm-visit ${!done&&soon(d)?'dm-soon':''}">${clock} ${!done&&soon(d)?'Скоро выезд':'Выезд'} · ${visitFormat.format(new Date(d.scheduled_at))}</div>`:''}
     ${callBlock(d)}
     ${(d.photos&&d.photos.length)?`<div class="eyebrow" style="margin-top:12px">Фото от клиента</div><div class="portfolio" data-dph="${d.id}"></div>`:''}
-    ${assigned?agreementForm(d):done?'':`<button class="btn primary" data-done="${d.id}">Выполнено</button>`}</div>`;
+    ${assigned?agreementForm(d)+agreementForm(d,true):done?'':`<button class="btn primary" data-done="${d.id}">Выполнено</button>`}</div>`;
 }
 async function completeDeal(button){
   button.disabled=true;

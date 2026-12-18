@@ -5,8 +5,10 @@ import QRCode from "qrcode";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { q } from "./db.js";
+import { pool, q } from "./db.js";
 import { toInt } from "./util.js";
+import { messengerMode } from "./messenger.js";
+import { MASTER_FOLLOWUP, masterFollowupPreview } from "./master_followup.js";
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), "admin_page.html");
 
@@ -29,6 +31,43 @@ const PUBLIC_BASE = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
 const baseUrl = (req) => PUBLIC_BASE || `${req.protocol}://${req.headers.host}`;
 
 export default function registerAdminRoutes(app) {
+  app.get("/api/admin/master-followup", { onRequest: app.basicAuth }, async (_req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { ...await masterFollowupPreview(), mode: messengerMode() };
+  });
+
+  app.post("/api/admin/master-followup", { onRequest: app.basicAuth }, async (req, reply) => {
+    const version = req.body?.version;
+    if (typeof version !== "string" || !/^[a-f0-9]{64}$/.test(version))
+      return reply.code(400).send({ error: "Сначала проверьте тексты рассылки" });
+    if (messengerMode() !== "live")
+      return reply.code(409).send({ error: "Рассылка доступна в рабочем режиме WhatsApp и MAX" });
+    const db = await pool.connect();
+    try {
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock(188069, 1)");
+      const current = await masterFollowupPreview(db.query.bind(db));
+      if (current.version !== version) {
+        await db.query("ROLLBACK");
+        return reply.code(409).send({ error: "Заявки изменились. Обновите предпросмотр и проверьте тексты ещё раз" });
+      }
+      const rows = current.drafts.map(({ master_id, orders, text }) => ({ master_id, payload: { orders, text } }));
+      const queued = await db.query(
+        `INSERT INTO notifications (channel, recipient_type, recipient_id, template, payload)
+         SELECT 'messenger', 'master', master_id, $1, payload
+           FROM jsonb_to_recordset($2::jsonb) AS draft(master_id bigint, payload jsonb)`,
+        [MASTER_FOLLOWUP, JSON.stringify(rows)],
+      );
+      await db.query("COMMIT");
+      return { queued: queued.rowCount };
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    } finally {
+      db.release();
+    }
+  });
+
   // Страница лежит в src/, а не в public/ — иначе статика отдала бы её без пароля.
   app.get("/admin", { onRequest: app.basicAuth }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -493,8 +532,10 @@ export default function registerAdminRoutes(app) {
   // Что и когда ушло владельцу в Telegram (и не упало ли).
   app.get("/api/admin/notifications", { onRequest: app.basicAuth }, async () => {
     const r = await q(
-      `SELECT id, created_at, channel, recipient_type, template, status, sent_at, error, payload
-         FROM notifications ORDER BY created_at DESC LIMIT 200`,
+      `SELECT n.id, n.created_at, n.channel, n.recipient_type, n.template, n.status, n.sent_at, n.error, n.payload,
+              m.name AS recipient_name
+         FROM notifications n LEFT JOIN masters m ON n.template = $1 AND n.recipient_type = 'master' AND m.id = n.recipient_id
+        ORDER BY n.created_at DESC LIMIT 200`, [MASTER_FOLLOWUP],
     );
     return { notifications: r.rows };
   });

@@ -86,6 +86,8 @@
   @media(max-width:390px){.daily-table th,.daily-table td{padding:6px 2px;font-size:12px;overflow-wrap:normal}}
   .daily-table th:first-child,.daily-table td:first-child{text-align:left}
   details.daily-details summary{min-height:44px;padding:12px 0}
+  .followup summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700;color:var(--navy)}
+  .followup .message-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
   .master-stats summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700}
   .master-stats .daily-table small{display:block;color:var(--muted)}
   @media(max-width:600px){
@@ -707,15 +709,53 @@ async function partners(){
 }
 
 // ---------- Уведомления ----------
-async function notif(){
+function masterFollowupPanel(){
+  const contents=h('div');
+  const panel=h('details',{class:'card row followup'},h('summary',null,'Рассылка мастерам по заявкам'),contents);
+  const load=async()=>{
+    contents.textContent='Подбираем заявки…';
+    try{
+      const {drafts,skipped,version,mode}=await api('/api/admin/master-followup');
+      const send=h('button',{type:'button',class:'btn primary'},'Подтвердить и поставить в очередь');
+      send.onclick=async()=>{
+        if(!confirm(`Поставить в очередь ${drafts.length} сообщений? Проверьте тексты, номера заявок и суммы.`))return;
+        send.disabled=true;
+        try{
+          const result=await api('/api/admin/master-followup',{method:'POST',body:JSON.stringify({version})});
+          state.followupQueued=result.queued;
+          notif(true).catch(x=>err(x.message));
+        }catch(x){err(x.message);}
+      };
+      contents.replaceChildren(
+        h('div',{class:'acts'},h('button',{type:'button',class:'btn ghost',onclick:load},'Обновить список')),
+        state.followupQueued!=null?h('p',{class:'sub',role:'status'},`Сообщений поставлено в очередь: ${state.followupQueued}.`):'',
+        drafts.length?h('p',{class:'sub'},`Сообщений к отправке: ${drafts.length}. Каждый мастер получит только свои заявки.`):
+          h('p',{class:'sub'},'Сейчас нет сообщений к отправке.'),
+        ...drafts.map(d=>h('section',{class:'card row'},h('div',{class:'tt'},d.name),h('p',{class:'message-text'},d.text))),
+        skipped.length?h('details',null,h('summary',null,`Пропущенные заявки · ${skipped.length}`),
+          h('ul',null,skipped.map(o=>h('li',null,`№${o.id} · ${o.name||'Без мастера'} · ${o.reason}`)))):'',
+        drafts.length&&mode==='live'?h('div',{class:'acts'},send):'',
+        mode!=='live'?h('p',{class:'sub'},'Отправка доступна в рабочем режиме WhatsApp и MAX.'):'');
+    }catch(x){contents.replaceChildren(h('p',{class:'err'},x.message),h('button',{type:'button',class:'btn ghost',onclick:load},'Повторить'));}
+  };
+  panel.ontoggle=()=>{if(panel.open&&!contents.childNodes.length)load();};
+  return panel;
+}
+
+async function notif(openFollowup=false){
   const {notifications}=await api('/api/admin/notifications');
+  const followup=masterFollowupPanel();
+  followup.open=openFollowup;
   const NAME={lead_new:'Новая заявка',lead_photos:'Фото к заявке',master_registered:'Новый мастер',offer_new:'Новый отклик',offer_withdrawn:'Отклик отозван',order_taken:'Заказ взят',order_cancelled:'Отмена заявки',review_new:'Отзыв',deal_en_route:'Мастер выехал',deal_working:'Мастер работает',deal_done:'Заказ выполнен',offer_received:'Клиенту: новый отклик',order_assigned:'Мастеру: вас выбрали',order_new:'Мастерам: новая заявка',order_reopened:'Мастеру: заявка вернулась в поиск',order_agreement_reminder:'Мастеру: заполнить условия договорённости',order_agreed:'Мастеру: клиент подтвердил «договорились»',deal_agreed:'Договорились (вам в Telegram)',deal_returned:'Не договорились — заявка в поиске'};
-  show(h('div',{class:'tools'},h('button',{class:'btn ghost',style:'width:auto;margin:0',onclick:notif},'Обновить')),
+  show(followup,h('div',{class:'tools'},h('button',{class:'btn ghost',style:'width:auto;margin:0',onclick:()=>notif()},'Обновить')),
     h('p',{class:'sub'},'Что бот отправлял вам в Telegram и пушами клиентам и мастерам. «Ошибка» — сообщение не дошло.'),
     notifications.length?notifications.map(n=>h('div',{class:'card row'},
-      h('div',{class:'hd'},h('div',{class:'tt'},NAME[n.template]||n.template,' → ',{owner:'вам',client:'клиенту',master:'мастеру',partner:'партнёру'}[n.recipient_type]||n.recipient_type),
-        h('span',{class:'badge '+(n.status==='sent'?'b-done':n.status==='failed'?'b-new':'b-prog')},{sent:'Доставлено',failed:'Ошибка',queued:'В очереди'}[n.status]||n.status)),
-      h('div',{class:'sub'},`${n.channel} · ${fmt(n.created_at)}`,n.error&&` · ${n.error}`))):h('div',{class:'empty'},'Пока пусто'));
+      h('div',{class:'hd'},h('div',{class:'tt'},n.template==='master_order_followup'?'Рассылка по заявкам':NAME[n.template]||n.template,
+        ' → ',n.recipient_name||({owner:'вам',client:'клиенту',master:'мастеру',partner:'партнёру'}[n.recipient_type]||n.recipient_type)),
+        h('span',{class:'badge '+(n.status==='sent'?'b-done':n.status==='failed'?'b-new':'b-prog')},{sent:'Доставлено',failed:'Ошибка',queued:'В очереди',skipped:'Пропущено'}[n.status]||n.status)),
+      h('div',{class:'sub'},`${n.channel} · ${fmt(n.created_at)}`,n.error&&` · ${n.error}`),
+      n.template==='master_order_followup'&&h('details',{class:'followup'},h('summary',null,'Текст рассылки'),
+        h('p',{class:'message-text'},n.payload?.text)))):h('div',{class:'empty'},'Пока пусто'));
 }
 
 // ---------- Дашборд ----------
